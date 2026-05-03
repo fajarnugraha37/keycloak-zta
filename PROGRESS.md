@@ -794,3 +794,51 @@ Kafka expense.events
 ### Additional Artifacts
 - `GAP_ZTA.md` — mTLS gap audit for all communication paths (5 gaps found)
 - `GAP.md` — 51-gap audit of Expense Service against all 10 context documents
+
+---
+
+## 2026-05-03 — Phase 4b: Webhook Ingestor (Go)
+
+### Scope
+Full implementation of the Webhook Ingestor service — HMAC validation per provider, Valkey rate limiting, webhook lifecycle tracking (RECEIVED→VALIDATED→PROCESSED_TO_KAFKA→ERROR), outbox event publishing for Debezium CDC, admin audit/replay endpoints, RFC 7807 error responses. **BUILD SUCCESS — single binary.**
+
+### Architecture Compliance
+
+| Mandate | Source | Implementation |
+|---------|--------|---------------|
+| HMAC signature validation | ARCHITECTURE.md:98 | Per-provider HMAC-SHA256 validation via `X-Signature` header |
+| Rate limiting via Valkey | ARCHITECTURE.md:99 | Leaky bucket pattern — INCR + EXPIRE with configurable window |
+| Outbox for Kafka CDC | GEMINI.md:2.2 | `webhook_schema.outbox_events` insert in same flow |
+| Audit trail with lifecycle tracking | PRD.md:4.5 | RECEIVED → VALIDATED → PROCESSED_TO_KAFKA / ERROR |
+| Replay capability for failed webhooks | PRD.md:4.5 | `POST /admin/webhooks/{id}/replay` — re-inserts outbox event |
+| RFC 7807 error responses | CODE 1.3 | Structured `ErrorResponse` with type, title, status, detail, instance, traceId |
+| Correlation ID propagation | CODE 4.1 | chi `RequestID` middleware → `X-Request-ID` header → trace_id in errors |
+| DMZ service — no JWT | ARCHITECTURE.md:98 | Webhook endpoint has no auth; admin endpoints are internal |
+
+### Features Added (vs. Scaffold)
+
+| Feature | Before | After |
+|---------|--------|-------|
+| HMAC secrets | One global secret | Per-provider secrets (`HMAC_SECRET_STRIPE`, `HMAC_SECRET_BANK`) |
+| Lifecycle tracking | RECEIVED → VALIDATED only | RECEIVED → VALIDATED → PROCESSED_TO_KAFKA / ERROR |
+| Error handling | Plain text errors | RFC 7807 JSON errors with trace_id |
+| Admin audit | None | `GET /admin/webhooks` — paginated, filterable by status |
+| Replay | None | `POST /admin/webhooks/{id}/replay` — only ERROR webhooks |
+| Health check | Basic liveness | Liveness + readiness (DB + Valkey connectivity) |
+| Data enrichment | None | Audit endpoint includes all lifecycle fields |
+
+### Endpoints
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/health` | None | Liveness |
+| GET | `/health/ready` | None | Readiness (DB + Valkey) |
+| POST | `/webhooks/{provider}` | HMAC | Receive external webhook |
+| GET | `/admin/webhooks` | Internal | Paginated audit log |
+| POST | `/admin/webhooks/{id}/replay` | Internal | Replay failed webhook |
+
+### Build Result
+```
+go build -o webhook-ingestor .
+> Binary: webhook-ingestor (CGO_ENABLED=0, GOOS=linux)
+```

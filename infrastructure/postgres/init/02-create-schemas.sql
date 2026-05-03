@@ -4,8 +4,8 @@
 -- =============================================================================
 \connect zta_db
 
--- Flyway handles all table DDL via V1__init_expense_schema.sql, V2__add_processed_events.sql
--- This file only creates the schema containers with correct ownership
+-- Flyway handles all DDL for expense_schema and notification_schema via migrations.
+-- Webhook schema DDL is in 03-create-webhook-schema.sql (Go service, no Flyway).
 CREATE SCHEMA IF NOT EXISTS expense_schema AUTHORIZATION zta_user;
 CREATE SCHEMA IF NOT EXISTS notification_schema AUTHORIZATION zta_user;
 CREATE SCHEMA IF NOT EXISTS webhook_schema AUTHORIZATION zta_user;

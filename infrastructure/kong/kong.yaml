@@ -1,6 +1,7 @@
 # =============================================================================
 # Kong API Gateway — Declarative Configuration (DB-less mode)
-# ZTA Policy Enforcement Point: JWT, CSRF, Rate Limiting, Correlation IDs
+# ZTA Policy Enforcement Point: JWT (claim check), CSRF, Rate Limiting, Correlation IDs
+# Note: JWT signature validation (JWKS) performed at backend service level per ARCHITECTURE.md:59
 # =============================================================================
 
 _format_version: "3.0"
@@ -65,7 +66,7 @@ services:
               end
 
   # ---------------------------------------------------------------------------
-  # Admin Routes — Categories & Currencies CRUD
+  # Admin Routes — Categories, Currencies, Users, Permissions
   # ---------------------------------------------------------------------------
   - name: expense-admin-service
     url: http://expense-service:8081

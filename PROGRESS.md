@@ -286,6 +286,69 @@ Ran 18 tests across 2 files
 
 ---
 
+## 2026-05-03 — Phase 2 Re-Check: GEMINI.md / CODE_CONVENTION.md / ARCHITECTURE.md / FLOWS.md Alignment
+
+### Scope
+Full line-by-line audit of Phase 2 BFF Auth Implementation against all authoritative documents. Found and fixed 4 gaps.
+
+### Gap 1 — Kong JWT Plugin JWKS Validation (Re-evaluated — Not a Gap)
+
+**Original Finding:** Kong JWT plugin had no `jwks_uris` configured.
+
+**Re-evaluation:** Kong CE 3.8's `jwt` plugin does not support `jwks_uris` (unknown field error). JWT signature validation via JWKS happens at the backend service level, which is the intended architecture per ARCHITECTURE.md:59: "Backend services validate the JWT independently and extract claims." Kong's role as PEP is cookie-to-token extraction, claim checking (exp), rate limiting, and CSRF — all of which are configured correctly.
+
+**Verdict:** No gap. Kong config is correct as-is for Kong CE.
+
+### Gap 2 — REDIRECT_URI Used HTTP Instead of HTTPS
+
+**Mandate:** INFRASTRUCTURE.md:51 (TLS termination), ARCHITECTURE.md:53 (Secure cookies).
+
+**Issue:** `config.ts` default `REDIRECT_URI` was `http://kc-zta.local/auth/callback` — the OIDC redirect after login would go over HTTP even though NGINX serves HTTPS.
+
+**Fix:** Changed default to `https://kc-zta.local/auth/callback` in both `config.ts` and `docker-compose.yml` BFF environment.
+
+### Gap 3 — COOKIE_SECURE Was False in Production
+
+**Mandate:** ARCHITECTURE.md:53 — "Tokens are stored in HttpOnly, Secure, SameSite=Strict cookies."
+
+**Issue:** `COOKIE_SECURE` was set to `"false"` in `docker-compose.yml`, meaning browser would send auth cookies over HTTP (plaintext).
+
+**Fix:** Changed to `"true"` in docker-compose. Combined with TLS everywhere, cookies are now only transmitted over encrypted HTTPS connections.
+
+### Gap 4 — Dead Code in logger.ts
+
+**Issue:** `getTraceId()` function always returned `"not-set"` — unused dead code.
+
+**Fix:** Removed. Trace ID is injected via middleware in `index.ts` and read from `c.get("trace_id")`.
+
+### Test Fixes
+- Fixed 6 TypeScript errors in test mocks: `globalThis.fetch = mock(...)` → `(globalThis.fetch as any) = mock(...)` to bypass `preconnect` property requirement on `typeof fetch`.
+- All 18/18 tests passing, typecheck clean (`tsc --noEmit` zero errors).
+
+### Final Mandate Compliance Matrix
+
+| Mandate | Source | Status |
+|---------|--------|--------|
+| JWT signature validation via JWKS | ARCHITECTURE.md:59 (backend) | ✅ Delegated to backend services (correct per arch) |
+| Kong PEP: cookie extraction, exp check, rate limiting, CSRF | ARCHITECTURE.md:55,66-69 | ✅ |
+| TLS termination on edge | INFRASTRUCTURE.md:51 | ✅ |
+| HTTPS redirect URIs | INFRASTRUCTURE.md:51 | ✅ Fixed (Gap 2) |
+| Secure cookie flag | ARCHITECTURE.md:53 | ✅ Fixed (Gap 3) |
+| HttpOnly cookies | GEMINI.md:2.1 | ✅ |
+| CSRF double-submit | GEMINI.md:2.1 | ✅ |
+| RFC 7807 errors | GEMINI.md:3, CODE 1.3 | ✅ |
+| Success envelopes | CODE 1.2 | ✅ |
+| Structured JSON logging | CODE 4.2 | ✅ |
+| No PII/JWTs in logs | GEMINI.md:3, CODE 4.1 | ✅ |
+| Trace ID correlation | CODE 4.1 | ✅ |
+| No console.log | CODE 4.2 | ✅ |
+| API-First (OpenAPI) | GEMINI.md:4, CODE 1.1 | ✅ |
+| Auth failures logged | CODE 4.2 | ✅ |
+| No swallowed errors | CODE 1.3 | ✅ |
+| Contract-First implementation | CODE 1.1 | ✅ |
+
+---
+
 ## 2026-05-03 — Phase 1 Re-Check: GEMINI.md / ARCHITECTURE.md / INFRASTRUCTURE.md Alignment
 
 ### Scope

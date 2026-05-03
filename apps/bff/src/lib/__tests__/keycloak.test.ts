@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeEach, mock } from "bun:test";
 import {
   KeycloakClient,
   KeycloakError,
@@ -81,7 +81,7 @@ describe("KeycloakClient", () => {
         token_type: "Bearer",
       };
 
-      globalThis.fetch = mock(() =>
+      (globalThis.fetch as any) = mock(() =>
         Promise.resolve(
           new Response(JSON.stringify(mockTokens), { status: 200 }),
         ),
@@ -93,7 +93,7 @@ describe("KeycloakClient", () => {
     });
 
     it("throws KeycloakError on failed exchange", async () => {
-      globalThis.fetch = mock(() =>
+      (globalThis.fetch as any) = mock(() =>
         Promise.resolve(
           new Response('{"error":"invalid_grant"}', { status: 400 }),
         ),
@@ -107,7 +107,7 @@ describe("KeycloakClient", () => {
 
   describe("refreshToken", () => {
     it("returns new tokens on successful refresh", async () => {
-      globalThis.fetch = mock(() =>
+      (globalThis.fetch as any) = mock(() =>
         Promise.resolve(
           new Response(
             JSON.stringify({ access_token: "new-access", expires_in: 300, token_type: "Bearer" }),
@@ -124,7 +124,7 @@ describe("KeycloakClient", () => {
   describe("userinfo", () => {
     it("returns user info from Keycloak", async () => {
       const mockUser = { sub: "user-123", email: "test@example.com" };
-      globalThis.fetch = mock(() =>
+      (globalThis.fetch as any) = mock(() =>
         Promise.resolve(
           new Response(JSON.stringify(mockUser), { status: 200 }),
         ),
@@ -137,7 +137,7 @@ describe("KeycloakClient", () => {
 
   describe("checkHealth", () => {
     it("returns true when Keycloak is reachable", async () => {
-      globalThis.fetch = mock(() =>
+      (globalThis.fetch as any) = mock(() =>
         Promise.resolve(new Response("{}", { status: 200 })),
       );
       const healthy = await client.checkHealth();
@@ -145,7 +145,7 @@ describe("KeycloakClient", () => {
     });
 
     it("returns false when Keycloak is unreachable", async () => {
-      globalThis.fetch = mock(() => Promise.reject(new Error("Connection refused")));
+      (globalThis.fetch as any) = mock(() => Promise.reject(new Error("Connection refused")));
       const healthy = await client.checkHealth();
       expect(healthy).toBe(false);
     });

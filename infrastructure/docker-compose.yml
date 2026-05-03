@@ -128,9 +128,9 @@ services:
       KEYCLOAK_REALM_URL: http://keycloak:8080/realms/kc-zta
       KEYCLOAK_CLIENT_ID: bff-client
       KEYCLOAK_CLIENT_SECRET: bff-client-secret
-      REDIRECT_URI: http://kc-zta.local/auth/callback
+      REDIRECT_URI: https://kc-zta.local/auth/callback
       COOKIE_DOMAIN: kc-zta.local
-      COOKIE_SECURE: "false"
+      COOKIE_SECURE: "true"
       ENCRYPT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       LOG_LEVEL: info
     networks:

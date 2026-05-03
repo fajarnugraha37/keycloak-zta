@@ -13,7 +13,3 @@ export const logger = pino({
   timestamp: pino.stdTimeFunctions.isoTime,
   ...(isTest ? {} : {}),
 });
-
-export function getTraceId(): string {
-  return "not-set";
-}

@@ -6,7 +6,7 @@ const envSchema = z.object({
   KEYCLOAK_REALM_URL: z.string().url().default("http://keycloak:8080/realms/kc-zta"),
   KEYCLOAK_CLIENT_ID: z.string().min(1).default("bff-client"),
   KEYCLOAK_CLIENT_SECRET: z.string().min(1).default("bff-client-secret"),
-  REDIRECT_URI: z.string().url().default("http://kc-zta.local/auth/callback"),
+  REDIRECT_URI: z.string().url().default("https://kc-zta.local/auth/callback"),
   COOKIE_DOMAIN: z.string().default("kc-zta.local"),
   COOKIE_SECURE: z
     .enum(["true", "false"])

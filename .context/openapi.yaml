@@ -533,10 +533,36 @@ paths:
       tags:
         - BFF
       summary: Logout
-      description: Revokes tokens in Keycloak and clears all local cookies.
+      description: Revokes tokens in Keycloak and clears all local cookies. Requires CSRF token validation (X-CSRF-Token header must match csrf_token cookie).
       responses:
         '200':
           description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+
+  /auth/health/ready:
+    get:
+      tags:
+        - BFF
+      summary: BFF Readiness Check
+      description: Verifies that the BFF can reach Keycloak's OIDC discovery endpoint.
+      responses:
+        '200':
+          description: BFF is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '503':
+          description: Keycloak unreachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFC7807Error'
 
   # ==========================================
   # PUBLIC WEBHOOK INGESTOR
@@ -650,6 +676,31 @@ components:
           type: string
         trace_id:
           type: string
+
+    SuccessResponse:
+      type: object
+      properties:
+        data:
+          type: object
+
+    HealthResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+            keycloak_reachable:
+              type: boolean
+
+  responses:
+    CSRFError:
+      description: CSRF token validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RFC7807Error'
 
 security:
   - BearerAuth: []

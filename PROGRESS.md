@@ -219,3 +219,67 @@ First `docker compose up -d` run. Fixed image references, network isolation, and
 | Service | URL | Username | Password |
 |---------|-----|----------|----------|
 | pgAdmin | postgres.kc-zta.local | `admin@example.com` | `admin` |
+
+---
+
+## 2026-05-03 — Phase 2: BFF Auth Implementation
+
+### Scope
+Full implementation of Bun + Hono BFF service with OpenAPI contract compliance, ZTA security enforcement, structured logging, and comprehensive tests. **18/18 tests passing.**
+
+### Mandate Compliance
+
+| GEMINI/CODE Convention | Implementation |
+|------------------------|---------------|
+| **API-First** (CODE 1.1) | Updated `.context/openapi.yaml` with BFF response schemas and `/auth/health/ready` endpoint before code |
+| **RFC 7807 errors** (GEMINI 3, CODE 1.3) | `lib/errors.ts` — 6 error types, all with `type/title/status/detail/instance/trace_id` |
+| **Success envelopes** (CODE 1.2) | `lib/response.ts` — all 2xx responses wrapped in `{ data, meta? }` |
+| **Structured JSON logging** (CODE 4.2) | `lib/logger.ts` — pino, trace_id from `X-Request-ID` header, no PII/JWTs |
+| **No console.log** (CODE 4.2) | All logging via pino; test mode uses silent |
+| **Auth failures logged** (CODE 4.2) | Every token exchange/refresh/logout failure logged with trace_id and error context |
+| **Anti-CSRF on POST** (GEMINI 2.1) | `POST /auth/refresh` and `POST /auth/logout` require `X-CSRF-Token` matching `csrf_token` cookie |
+| **HttpOnly cookies** (GEMINI 2.1) | `access_token` and `refresh_token` are HttpOnly; `csrf_token` is JS-readable |
+
+### Files Created/Modified
+
+| File | Action |
+|------|--------|
+| `src/config.ts` | **New** — Zod-validated env config (11 vars, fail-fast on invalid) |
+| `src/lib/logger.ts` | **New** — pino structured logger, silent in test mode |
+| `src/lib/errors.ts` | **New** — RFC 7807 helpers: `validationError`, `unauthorizedError`, `csrfError`, `oidcError`, `internalError`, `serviceUnavailableError` |
+| `src/lib/response.ts` | **New** — success envelope: `ok()`, `created()`, `noContent()` |
+| `src/lib/keycloak.ts` | **Updated** — added `UserInfo`, `KeycloakError` class, `userinfo()`, `logout()`, `checkHealth()` methods |
+| `src/index.ts` | **Rewritten** — CSRF middleware on POST routes, trace_id propagation, RFC 7807 errors, success envelopes, `Bun.serve()` entrypoint |
+| `src/lib/__tests__/keycloak.test.ts` | **New** — 13 tests: crypto round-trip, CSRF, PKCE, token exchange, refresh, userinfo, health check |
+| `src/__tests__/routes.test.ts` | **New** — 5 tests: health endpoint, success envelopes, RFC 7807 error format, CSRF cookie non-HttpOnly, trace_id propagation |
+| `package.json` | **Updated** — added `pino`, `zod`; added `test` and `lint` scripts |
+| `.context/openapi.yaml` | **Updated** — added `/auth/health/ready`, `SuccessResponse`, `HealthResponse`, `CSRFError` response schema |
+
+### Test Results
+```
+18 pass / 0 fail / 33 expect() calls
+Ran 18 tests across 2 files
+```
+
+### Docker Integration
+- Multi-stage Dockerfile builds successfully
+- BFF container healthy after fix: healthcheck changed from `localhost` to `127.0.0.1` (Alpine resolves `localhost` to IPv6 `::1`, but server binds IPv4 `0.0.0.0`)
+- BFF environment configured with all required vars (`REDIRECT_URI`, `COOKIE_DOMAIN`, etc.)
+
+### Current State
+**12 of 18 services running:**
+
+| Service | Status |
+|---------|--------|
+| zta-bff | Up (healthy) |
+| zta-kafka | Up (healthy) |
+| zta-kafka-ui | Up |
+| zta-keycloak | Up (healthy) |
+| zta-kong | Up (healthy) |
+| zta-mailpit | Up (healthy) |
+| zta-minio | Up (healthy) |
+| zta-nginx | Up |
+| zta-pgadmin | Up |
+| zta-postgres | Up (healthy) |
+| zta-redisinsight | Up |
+| zta-valkey | Up (healthy) |

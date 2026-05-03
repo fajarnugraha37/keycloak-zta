@@ -1,52 +1,100 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import { config } from "./config";
+import { logger } from "./lib/logger";
 import {
   KeycloakClient,
+  KeycloakError,
   generateCsrfToken,
   encryptAesGcm,
   decryptAesGcm,
 } from "./lib/keycloak";
 import type { TokenSet } from "./lib/keycloak";
+import { ok } from "./lib/response";
+import {
+  validationError,
+  unauthorizedError,
+  internalError,
+  serviceUnavailableError,
+  csrfError,
+  oidcError,
+} from "./lib/errors";
 
 // ---------------------------------------------------------------------------
-// Configuration (from environment, with dev defaults)
+// Variables (Hono typed context)
 // ---------------------------------------------------------------------------
-const CONFIG = {
-  bffHost: process.env.BFF_HOST || "0.0.0.0",
-  bffPort: Number(process.env.BFF_PORT) || 3001,
-  keycloakRealmUrl: process.env.KEYCLOAK_REALM_URL || "http://keycloak:8080/realms/kc-zta",
-  clientId: process.env.KEYCLOAK_CLIENT_ID || "bff-client",
-  clientSecret: process.env.KEYCLOAK_CLIENT_SECRET || "bff-client-secret",
-  redirectUriEnv: process.env.REDIRECT_URI || "http://kc-zta.local/auth/callback",
-  cookieDomain: process.env.COOKIE_DOMAIN || "kc-zta.local",
-  cookieSecure: process.env.NODE_ENV === "production",
-  encryptKeyBase64:
-    process.env.ENCRYPT_KEY ||
-    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", // 32 random bytes in prod
+type Variables = {
+  trace_id: string;
 };
 
 // ---------------------------------------------------------------------------
-// Cookie constants (ZTA: HttpOnly, Secure, SameSite=Strict)
+// Cookie helpers
 // ---------------------------------------------------------------------------
-const COOKIE_DEFAULTS = {
-  domain: CONFIG.cookieDomain,
-  path: "/",
-  secure: CONFIG.cookieSecure,
-  sameSite: "Strict" as const,
-};
-
 const ACCESS_TOKEN_COOKIE = "access_token";
 const REFRESH_TOKEN_COOKIE = "refresh_token";
 const CSRF_TOKEN_COOKIE = "csrf_token";
 
+interface CookieOpts {
+  httpOnly: boolean;
+  maxAge: number;
+}
+
+function cookieString(opts: CookieOpts): string {
+  const parts = [
+    `Domain=${config.COOKIE_DOMAIN}`,
+    `Path=/`,
+    `SameSite=Strict`,
+    `Max-Age=${opts.maxAge}`,
+  ];
+  if (config.COOKIE_SECURE) parts.push("Secure");
+  if (opts.httpOnly) parts.push("HttpOnly");
+  return parts.join("; ");
+}
+
+function getCookie(c: Context, name: string): string {
+  const header = (c.req.raw as Request).headers.get("Cookie") || "";
+  const match = header.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  return match ? match[1] : "";
+}
+
+function setCookie(
+  c: Context,
+  name: string,
+  value: string,
+  opts: CookieOpts,
+) {
+  c.header("Set-Cookie", `${name}=${value}; ${cookieString(opts)}`);
+}
+
+// ---------------------------------------------------------------------------
+// CSRF Validation helper
+// ---------------------------------------------------------------------------
+function requireCsrf(c: Context): Response | null {
+  const headerToken = c.req.header("X-CSRF-Token");
+  const cookieToken = getCookie(c, CSRF_TOKEN_COOKIE);
+  if (!headerToken || !cookieToken || headerToken !== cookieToken) {
+    return csrfError(c);
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
-const app = new Hono();
+const app = new Hono<{ Variables: Variables }>();
 const kc = new KeycloakClient({
-  realmUrl: CONFIG.keycloakRealmUrl,
-  clientId: CONFIG.clientId,
-  clientSecret: CONFIG.clientSecret,
+  realmUrl: config.KEYCLOAK_REALM_URL,
+  clientId: config.KEYCLOAK_CLIENT_ID,
+  clientSecret: config.KEYCLOAK_CLIENT_SECRET,
+});
+
+// Trace ID middleware
+app.use("*", async (c, next) => {
+  const traceId =
+    c.req.header("X-Request-ID") || crypto.randomUUID();
+  c.header("X-Request-ID", traceId);
+  c.set("trace_id", traceId);
+  await next();
 });
 
 app.use("*", cors({ origin: "*", credentials: true }));
@@ -55,198 +103,176 @@ app.use("*", cors({ origin: "*", credentials: true }));
 // Routes
 // ---------------------------------------------------------------------------
 
-// GET /health
-app.get("/health", (c) => c.json({ status: "ok" }));
+// GET /health — basic liveness
+app.get("/health", (c) =>
+  ok(c, { status: "ok" }),
+);
+
+// GET /auth/health/ready — readiness (checks Keycloak connectivity)
+app.get("/auth/health/ready", async (c) => {
+  const reachable = await kc.checkHealth();
+  if (!reachable) {
+    return serviceUnavailableError(c, "Keycloak OIDC discovery endpoint unreachable");
+  }
+  return ok(c, { status: "ready", keycloak_reachable: true });
+});
 
 // GET /auth/login — redirect to Keycloak OIDC authorization endpoint
 app.get("/auth/login", (c) => {
   const state = generateCsrfToken();
   const pkce = kc.generatePkceVerifier();
 
-  const redirectUri = CONFIG.redirectUriEnv;
   const authUrl =
-    `${CONFIG.keycloakRealmUrl}/protocol/openid-connect/auth` +
+    `${config.KEYCLOAK_REALM_URL}/protocol/openid-connect/auth` +
     `?response_type=code` +
-    `&client_id=${encodeURIComponent(CONFIG.clientId)}` +
-    `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&client_id=${encodeURIComponent(config.KEYCLOAK_CLIENT_ID)}` +
+    `&redirect_uri=${encodeURIComponent(config.REDIRECT_URI)}` +
     `&state=${state}` +
     `&code_challenge=${pkce.codeChallenge}` +
     `&code_challenge_method=S256` +
     `&scope=${encodeURIComponent("openid profile email")}`;
 
-  // Store PKCE verifier in encrypted cookie for callback
   const encryptedVerifier = encryptAesGcm(
     pkce.codeVerifier,
-    CONFIG.encryptKeyBase64
+    config.ENCRYPT_KEY,
   );
-  c.header(
-    "Set-Cookie",
-    `pkce_verifier=${encryptedVerifier}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 300 })}`
-  );
-  c.header(
-    "Set-Cookie",
-    `oauth_state=${state}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 300 })}`
-  );
+  setCookie(c, "pkce_verifier", encryptedVerifier, { httpOnly: true, maxAge: 300 });
+  setCookie(c, "oauth_state", state, { httpOnly: true, maxAge: 300 });
 
-  return c.redirect(authUrl);
+  logger.info({ trace_id: c.get("trace_id") }, "auth/login: redirecting to Keycloak");
+  return c.redirect(authUrl, 302);
 });
 
 // GET /auth/callback — handle OIDC callback, exchange code for tokens
 app.get("/auth/callback", async (c) => {
+  const traceId = c.get("trace_id");
   const code = c.req.query("code");
   const state = c.req.query("state");
   const error = c.req.query("error");
 
   if (error) {
-    return c.json({ error: `OIDC error: ${error}` }, 400);
+    logger.warn({ trace_id: traceId, error }, "auth/callback: OIDC provider returned error");
+    return oidcError(c, `OIDC provider error: ${error}`);
   }
 
   if (!code) {
-    return c.json({ error: "Missing authorization code" }, 400);
+    return validationError(c, "Missing authorization code", [
+      { field: "code", message: "Required query parameter" },
+    ]);
   }
 
-  // Validate state (mitigate CSRF in OAuth flow)
-  const savedState = extractCookie(c, "oauth_state");
+  const savedState = getCookie(c, "oauth_state");
   if (!savedState || savedState !== state) {
-    return c.json({ error: "Invalid OAuth state" }, 400);
+    return oidcError(c, "Invalid OAuth state parameter — possible CSRF attack");
   }
 
-  // Retrieve PKCE verifier
-  const encryptedVerifier = extractCookie(c, "pkce_verifier");
-  let codeVerifier: string | null = null;
+  const encryptedVerifier = getCookie(c, "pkce_verifier");
+  let codeVerifier: string;
   try {
-    codeVerifier = decryptAesGcm(encryptedVerifier, CONFIG.encryptKeyBase64);
+    codeVerifier = decryptAesGcm(encryptedVerifier, config.ENCRYPT_KEY);
   } catch {
-    return c.json({ error: "Invalid PKCE state" }, 400);
+    return oidcError(c, "Invalid PKCE state — session may have expired");
   }
 
-  // Exchange code for tokens
   let tokens: TokenSet;
   try {
-    tokens = await kc.exchangeCode(code, CONFIG.redirectUriEnv, codeVerifier);
+    tokens = await kc.exchangeCode(code, config.REDIRECT_URI, codeVerifier);
   } catch (err) {
-    console.error("Token exchange failed:", err);
-    return c.json({ error: "Token exchange failed" }, 500);
+    if (err instanceof KeycloakError) {
+      logger.error(
+        { trace_id: traceId, keycloak_status: err.status },
+        "auth/callback: token exchange failed",
+      );
+    } else {
+      logger.error({ trace_id: traceId, err }, "auth/callback: unexpected error during token exchange");
+    }
+    return internalError(c, "Token exchange with identity provider failed");
   }
 
-  // Set HttpOnly cookies
-  c.header(
-    "Set-Cookie",
-    `${ACCESS_TOKEN_COOKIE}=${tokens.access_token}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 300 })}`
-  );
+  // Set HttpOnly cookies (never log token values)
+  setCookie(c, ACCESS_TOKEN_COOKIE, tokens.access_token, { httpOnly: true, maxAge: 300 });
   if (tokens.refresh_token) {
-    c.header(
-      "Set-Cookie",
-      `${REFRESH_TOKEN_COOKIE}=${tokens.refresh_token}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 86400 })}`
-    );
+    setCookie(c, REFRESH_TOKEN_COOKIE, tokens.refresh_token, { httpOnly: true, maxAge: 86400 });
   }
 
   // CSRF token (readable by JS for double-submit pattern)
   const csrfToken = generateCsrfToken();
-  c.header(
-    "Set-Cookie",
-    `${CSRF_TOKEN_COOKIE}=${csrfToken}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: false, maxAge: 86400 })}`
-  );
+  setCookie(c, CSRF_TOKEN_COOKIE, csrfToken, { httpOnly: false, maxAge: 86400 });
 
   // Clear PKCE/state cookies
-  c.header(
-    "Set-Cookie",
-    `pkce_verifier=; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 0 })}`
-  );
-  c.header(
-    "Set-Cookie",
-    `oauth_state=; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 0 })}`
-  );
+  setCookie(c, "pkce_verifier", "", { httpOnly: true, maxAge: 0 });
+  setCookie(c, "oauth_state", "", { httpOnly: true, maxAge: 0 });
 
-  return c.redirect("/employee/dashboard");
+  logger.info({ trace_id: traceId }, "auth/callback: login successful, redirecting to dashboard");
+  return c.redirect("/employee/dashboard", 302);
 });
 
-// POST /auth/refresh — silent token refresh
+// POST /auth/refresh — silent token refresh (CSRF-protected)
 app.post("/auth/refresh", async (c) => {
-  const refreshToken = extractCookie(c, REFRESH_TOKEN_COOKIE);
+  const traceId = c.get("trace_id");
+
+  // CSRF validation for state-mutating endpoint
+  const csrfCheck = requireCsrf(c);
+  if (csrfCheck) return csrfCheck;
+
+  const refreshToken = getCookie(c, REFRESH_TOKEN_COOKIE);
   if (!refreshToken) {
-    return c.json({ error: "No refresh token" }, 401);
+    return unauthorizedError(c, "No refresh token in session");
   }
 
   try {
     const tokens = await kc.refreshToken(refreshToken);
-    c.header(
-      "Set-Cookie",
-      `${ACCESS_TOKEN_COOKIE}=${tokens.access_token}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 300 })}`
-    );
+    setCookie(c, ACCESS_TOKEN_COOKIE, tokens.access_token, { httpOnly: true, maxAge: 300 });
     if (tokens.refresh_token) {
-      c.header(
-        "Set-Cookie",
-        `${REFRESH_TOKEN_COOKIE}=${tokens.refresh_token}; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 86400 })}`
-      );
+      setCookie(c, REFRESH_TOKEN_COOKIE, tokens.refresh_token, { httpOnly: true, maxAge: 86400 });
     }
-    return c.json({ ok: true });
-  } catch {
-    return c.json({ error: "Refresh token expired" }, 401);
+    logger.info({ trace_id: traceId }, "auth/refresh: token refreshed successfully");
+    return ok(c, { refreshed: true });
+  } catch (err) {
+    if (err instanceof KeycloakError) {
+      logger.warn(
+        { trace_id: traceId, keycloak_status: err.status },
+        "auth/refresh: token refresh rejected by Keycloak",
+      );
+    } else {
+      logger.error({ trace_id: traceId, err }, "auth/refresh: unexpected error");
+    }
+    return unauthorizedError(c, "Refresh token expired or revoked — please log in again");
   }
 });
 
-// POST /auth/logout — end session, clear cookies
+// POST /auth/logout — end session, clear cookies (CSRF-protected)
 app.post("/auth/logout", async (c) => {
-  const refreshToken = extractCookie(c, REFRESH_TOKEN_COOKIE);
+  const traceId = c.get("trace_id");
 
-  // Attempt to revoke at Keycloak (best-effort)
+  // CSRF validation for state-mutating endpoint
+  const csrfCheck = requireCsrf(c);
+  if (csrfCheck) return csrfCheck;
+
+  const refreshToken = getCookie(c, REFRESH_TOKEN_COOKIE);
+
+  // Best-effort Keycloak logout
   if (refreshToken) {
     try {
-      await kc.revokeToken(refreshToken);
+      await kc.logout(refreshToken);
     } catch {
-      // ignore — we clear cookies regardless
+      logger.warn({ trace_id: traceId }, "auth/logout: Keycloak logout request failed, clearing cookies anyway");
     }
   }
 
   // Clear all cookies
-  for (const name of [
-    ACCESS_TOKEN_COOKIE,
-    REFRESH_TOKEN_COOKIE,
-    CSRF_TOKEN_COOKIE,
-  ]) {
-    c.header(
-      "Set-Cookie",
-      `${name}=; ${cookieString(COOKIE_DEFAULTS, { httpOnly: true, maxAge: 0 })}`
-    );
+  for (const name of [ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, CSRF_TOKEN_COOKIE]) {
+    setCookie(c, name, "", { httpOnly: true, maxAge: 0 });
   }
-  return c.json({ ok: true });
+
+  logger.info({ trace_id: traceId }, "auth/logout: session ended, cookies cleared");
+  return ok(c, { logged_out: true });
 });
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-interface CookieOpts {
-  httpOnly: boolean;
-  maxAge: number;
-}
-
-function cookieString(
-  defaults: typeof COOKIE_DEFAULTS,
-  opts: CookieOpts
-): string {
-  const parts = [
-    `Domain=${defaults.domain}`,
-    `Path=${defaults.path}`,
-    `SameSite=${defaults.sameSite}`,
-    `Max-Age=${opts.maxAge}`,
-  ];
-  if (defaults.secure) parts.push("Secure");
-  if (opts.httpOnly) parts.push("HttpOnly");
-  return parts.join("; ");
-}
-
-function extractCookie(c: ReturnType<typeof import("hono").Context>, name: string): string {
-  const cookie = (c.req.raw as Request).headers.get("Cookie") || "";
-  const match = cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
-  return match ? match[1] : "";
-}
-
-// ---------------------------------------------------------------------------
-// Start
-// ---------------------------------------------------------------------------
-export default {
-  port: CONFIG.bffPort,
-  hostname: CONFIG.bffHost,
+Bun.serve({
+  port: config.BFF_PORT,
+  hostname: config.BFF_HOST,
   fetch: app.fetch,
-};
+});
+logger.info(`BFF listening on http://${config.BFF_HOST}:${config.BFF_PORT}`);
+

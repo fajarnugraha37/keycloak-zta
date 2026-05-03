@@ -111,11 +111,16 @@ services:
     container_name: zta-bff
     environment:
       NODE_ENV: production
+      BFF_HOST: 0.0.0.0
+      BFF_PORT: 3001
       KEYCLOAK_REALM_URL: http://keycloak:8080/realms/kc-zta
       KEYCLOAK_CLIENT_ID: bff-client
       KEYCLOAK_CLIENT_SECRET: bff-client-secret
-      BFF_HOST: 0.0.0.0
-      BFF_PORT: 3001
+      REDIRECT_URI: http://kc-zta.local/auth/callback
+      COOKIE_DOMAIN: kc-zta.local
+      COOKIE_SECURE: "false"
+      ENCRYPT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      LOG_LEVEL: info
     networks:
       - dmz_net
       - internal_net
@@ -123,7 +128,7 @@ services:
       keycloak:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -11,6 +11,14 @@ export interface TokenSet {
   id_token?: string;
 }
 
+export interface UserInfo {
+  sub: string;
+  email?: string;
+  name?: string;
+  preferred_username?: string;
+  email_verified?: boolean;
+}
+
 export interface KeycloakClientConfig {
   realmUrl: string;
   clientId: string;
@@ -22,19 +30,34 @@ export interface PkcePair {
   codeChallenge: string;
 }
 
+export class KeycloakError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public detail?: string,
+  ) {
+    super(message);
+    this.name = "KeycloakError";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Keycloak Client
 // ---------------------------------------------------------------------------
 export class KeycloakClient {
   private readonly tokenUrl: string;
-  private readonly revokeUrl: string;
+  private readonly logoutUrl: string;
+  private readonly userinfoUrl: string;
+  private readonly oidcDiscoveryUrl: string;
   private readonly basicAuth: string;
 
   constructor(private config: KeycloakClientConfig) {
     this.tokenUrl = `${config.realmUrl}/protocol/openid-connect/token`;
-    this.revokeUrl = `${config.realmUrl}/protocol/openid-connect/logout`;
+    this.logoutUrl = `${config.realmUrl}/protocol/openid-connect/logout`;
+    this.userinfoUrl = `${config.realmUrl}/protocol/openid-connect/userinfo`;
+    this.oidcDiscoveryUrl = `${config.realmUrl}/.well-known/openid-configuration`;
     this.basicAuth = Buffer.from(
-      `${config.clientId}:${config.clientSecret}`
+      `${config.clientId}:${config.clientSecret}`,
     ).toString("base64");
   }
 
@@ -48,7 +71,7 @@ export class KeycloakClient {
   async exchangeCode(
     code: string,
     redirectUri: string,
-    codeVerifier: string
+    codeVerifier: string,
   ): Promise<TokenSet> {
     const body = new URLSearchParams({
       grant_type: "authorization_code",
@@ -69,7 +92,11 @@ export class KeycloakClient {
 
     if (!res.ok) {
       const errorText = await res.text();
-      throw new Error(`Token exchange failed (${res.status}): ${errorText}`);
+      throw new KeycloakError(
+        `Token exchange failed`,
+        res.status,
+        errorText,
+      );
     }
 
     return res.json() as Promise<TokenSet>;
@@ -85,30 +112,55 @@ export class KeycloakClient {
 
     const res = await fetch(this.tokenUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
 
-    if (!res.ok) throw new Error(`Token refresh failed (${res.status})`);
+    if (!res.ok) {
+      throw new KeycloakError(
+        `Token refresh failed`,
+        res.status,
+      );
+    }
     return res.json() as Promise<TokenSet>;
   }
 
-  async revokeToken(token: string): Promise<void> {
+  async userinfo(accessToken: string): Promise<UserInfo> {
+    const res = await fetch(this.userinfoUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      throw new KeycloakError(
+        `Userinfo failed`,
+        res.status,
+      );
+    }
+    return res.json() as Promise<UserInfo>;
+  }
+
+  async logout(token: string): Promise<void> {
     const body = new URLSearchParams({
-      token,
+      refresh_token: token,
       client_id: this.config.clientId,
       client_secret: this.config.clientSecret,
     });
 
-    await fetch(this.revokeUrl, {
+    await fetch(this.logoutUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
+  }
+
+  async checkHealth(): Promise<boolean> {
+    try {
+      const res = await fetch(this.oidcDiscoveryUrl, {
+        signal: AbortSignal.timeout(5000),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 }
 

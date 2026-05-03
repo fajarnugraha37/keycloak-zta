@@ -70,7 +70,13 @@ To prevent monolithic files or "God classes", the backend must strictly adhere t
 *   **Never Leak Entities:** Database Entities (annotated with `@Entity`) MUST NEVER be returned directly in REST API responses or accepted as request payloads.
 *   Entities must be mapped to Data Transfer Objects (DTOs) before leaving the API layer. This prevents accidental exposure of sensitive fields (e.g., internal IDs, audit trails) and avoids JSON serialization issues (like lazy-loading exceptions).
 
-### 2.4. Scheduler Management (Distributed Cron Jobs)
+### 2.4. Data Types & Financial Computations
+*   **Monetary Values:** Never use `float` or `double` for financial data due to floating-point arithmetic rounding errors.
+    *   **Database:** Use PostgreSQL `NUMERIC(19, 4)` to handle large values and precise exchange rates.
+    *   **Java Backend:** Use `java.math.BigDecimal` for all monetary variables and calculations. Define a strict rounding mode (e.g., `RoundingMode.HALF_EVEN`) when dividing or converting currencies.
+    *   **Frontend:** Pass monetary values as `string` or strictly typed decimals in JSON, and use libraries like `currency.js` or `dinero.js` if client-side calculation is absolutely necessary (though calculations should predominantly be server-side).
+
+### 2.5. Scheduler Management (Distributed Cron Jobs)
 *   **Problem:** In a microservices environment with multiple instances of the same service (e.g., 3 pods of `Expense Service`), a simple cron job (like `@Scheduled` in Quarkus) will execute 3 times simultaneously, causing race conditions or duplicate processing.
 *   **Standard Implementation:**
     *   For lightweight tasks: Use **Distributed Locking via Valkey (Redisson/Redlock)**. The job triggers on all nodes, but the first node to acquire the Valkey lock executes the task, while the others skip it.

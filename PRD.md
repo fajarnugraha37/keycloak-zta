@@ -68,7 +68,7 @@ To ensure flexibility without hardcoding, the following entities are managed as 
 *   **`ExpenseCategory`**: Managed by Finance (e.g., "Meals", "Flights"). Includes configurable properties like `soft_limit_amount`.
 *   **`Currency`**: ISO currency codes and active configurations.
 
-### 2.2. Business Rules & Policies
+### 2.3. Business Rules & Policies
 *   **Soft Budget Limits:** The system enforces "Soft Limits" on expense categories (e.g., Meals max $50/day). If a line item exceeds this limit, the system does not block the submission. Instead, it flags the `ExpenseLineItem` with `is_policy_violation = true` and records the reason. The Manager retains the final authority to approve or reject the flagged item.
 *   **Partial Approval (Line-Item Level Approval):** Managers have the granularity to approve or reject individual `ExpenseLineItem`s rather than the entire report. 
     *   If all items are approved, the `ExpenseReport` status becomes `APPROVED`.
@@ -78,9 +78,16 @@ To ensure flexibility without hardcoding, the following entities are managed as 
 *   **Seeking Clarification (Finance Escalation):** Before or during the payout process, if Finance identifies an issue (e.g., missing receipts, incorrect bank details), they can halt the process and transition the report to `CLARIFICATION_REQUESTED`, attaching a `clarification_note`. The report is essentially "un-approved" and sent back down the chain. The employee must revise the specific items and re-submit, prompting a new round of Manager approval.
 *   **Payment Failures:** If the external Payment Provider rejects the transfer (e.g., invalid bank account), the system transitions the report to `PAYMENT_FAILED`. At this stage, the report is locked from Employee/Manager edits. Only Finance can intervene (e.g., update the bank details in the external system) and trigger a manual Retry.
 *   **Immutable Submissions:** Once an `ExpenseReport` transitions from `DRAFT` to `SUBMITTED`, the employee can no longer add, edit, or delete `LineItems`.
-### 2.3. Master Data Management & Data Enrichment (CQRS/Event Sourcing)
+
+### 2.4. Master Data Management & Data Enrichment (CQRS/Event Sourcing)
 To prevent the N+1 query problem and cross-service synchronous latency when displaying user names and department names in the UI, the Expense Service uses a **Read-Only Local Replica** pattern.
 *   **Source of Truth:** Keycloak remains the SSOT for User Identity and Attributes.
 *   **Event Propagation:** Keycloak (via an event listener SPI or external sync job) publishes domain events to Kafka whenever a user is created, updated, or deleted (e.g., `UserUpdatedEvent`).
 *   **Local Materialized Views:** The Expense Service consumes these events and updates local, read-only tables (e.g., `user_profiles_view` containing `user_id`, `full_name`, `department_id`, `department_name`).
 *   **Querying:** When returning a list of `ExpenseReports`, the backend performs a local SQL `JOIN` with the `user_profiles_view` to enrich the response with human-readable names. It NEVER synchronously calls Keycloak to fetch user profiles.
+
+### 2.5. Webhook Ingestion & Auditing
+The Webhook Ingestor Service is fully stateful. To ensure traceability of payment status callbacks from external providers (like Stripe or corporate banks):
+*   **Audit Trail:** Every incoming webhook is persisted in the `webhook_schema` database with its raw JSON payload and signature.
+*   **Lifecycle Tracking:** The ingestor tracks the status of each webhook (`RECEIVED`, `VALIDATED`, `PROCESSED_TO_KAFKA`, `ERROR`).
+*   **Replayability:** If the downstream Kafka cluster is down, or the HMAC validation fails due to a configuration error, the raw payload remains securely stored in the DB, allowing Finance operations to replay the webhook manually once the issue is resolved.

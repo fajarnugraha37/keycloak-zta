@@ -58,7 +58,7 @@ The system is designed as an event-driven, microservices-based application. It f
 *   **Attribute-Based Access Control (ABAC):** Keycloak is the Single Source of Truth (SSOT) for users and attributes (e.g., department, clearance level). Roles are treated as just another attribute.
 *   **Domain-Level Enforcement:** Backend services validate the JWT independently and extract claims. Authorization is enforced at the database query level:
     1.  **Implicit Ownership:** Data is filtered by the `created_by` audit column (e.g., `SELECT * FROM expenses WHERE created_by = :userId`). (Audit columns mandated: `created_at/by`, `updated_at/by`, `deleted_flag/at/by`).
-    2.  **Explicit Unified ACL:** A centralized `unified_acls` table tracks fine-grained permissions across domains (e.g., `resource_type`, `resource_id`, `user_id_or_attribute`, `permission_level`).
+    2.  **Explicit Isolated ACL:** Each service maintains its own Access Control List table (e.g., `expense_schema.acls`) to track fine-grained permissions across domains (e.g., `resource_type`, `resource_id`, `user_id_or_attribute`, `permission_level`). This adheres to strict microservice isolation, avoiding the anti-pattern of shared database schemas. If global permission changes occur, they are synchronized via Kafka events.
     3.  **Future Consideration (Postgres RLS):** Potential future implementation of PostgreSQL Row-Level Security (RLS) via session variables to enforce policies natively at the database engine level.
 
 ### 3.3. File Storage Security (MinIO)
@@ -71,7 +71,7 @@ The system is designed as an event-driven, microservices-based application. It f
 
 ### 4.1. Asynchronous Communication (Default)
 *   **Mechanism:** Apache Kafka.
-*   **Use Case:** Cross-domain side-effects (e.g., Expense Approved -> Send Notification).
+*   **Use Case:** Cross-domain side-effects (e.g., Expense Approved -> Send Notification, ACL Synchronization).
 *   **Consistency:** Guaranteed via the **Transactional Outbox Pattern** with Debezium CDC. Database mutations and outbox event insertions occur in a single ACID transaction.
 *   **Idempotency:** Kafka guarantees at-least-once delivery. Consumers MUST be idempotent by storing an `idempotency_key` (or event ID) in a `processed_events` table within their local schema.
 *   **Race Conditions:** Handled using **Optimistic Locking** (e.g., `@Version` annotation in Hibernate). Concurrent mutations will throw an `OptimisticLockException`, prompting a retry.
@@ -88,14 +88,15 @@ The system is designed as an event-driven, microservices-based application. It f
 
 ### 5.1. Expense Service (Core Domain)
 *   **Responsibilities:** CRUD for expenses, workflow state transitions, fine-grained authorization, and acting as a proxy gatekeeper for file streams.
-*   **Data:** Owns the `expense_schema` in PostgreSQL. Enforces Unified ACLs and Optimistic Locking.
+*   **Data:** Owns the `expense_schema` in PostgreSQL. Enforces Isolated ACLs and Optimistic Locking.
 
 ### 5.2. Notification Service
 *   **Responsibilities:** Consuming Kafka events and dispatching emails via Mailpit. Implements idempotency to prevent duplicate emails.
 *   **Data:** Owns the `notification_schema`.
 
 ### 5.3. Webhook Ingestor
-*   **Responsibilities:** DMZ service receiving unauthenticated POST requests from external Payment Providers. Validates HMAC signatures, applies Valkey rate limiting, and publishes raw events to Kafka.
+*   **Responsibilities:** DMZ service receiving unauthenticated POST requests from external Payment Providers. Validates HMAC signatures, applies Valkey rate limiting.
+*   **Data:** Owns the `webhook_schema`. It persists incoming webhook payloads and tracks their processing lifecycle (`RECEIVED`, `PROCESSED`, `ERROR`) to provide a comprehensive audit trail and enable manual replays in case of downstream failures. It then publishes validated events to Kafka via the Outbox pattern.
 
 ---
 

@@ -842,3 +842,56 @@ Full implementation of the Webhook Ingestor service — HMAC validation per prov
 go build -o webhook-ingestor .
 > Binary: webhook-ingestor (CGO_ENABLED=0, GOOS=linux)
 ```
+
+---
+
+## 2026-05-03 — Phase 5: Frontend (Next.js 15 + Tailwind + React Query)
+
+### Scope
+Full frontend with Atomic Design, Feature-Sliced, CSRF, Route Guards, Error Boundaries, React Query. **BUILD SUCCESS — 35+ files.**
+
+### Mandate Compliance
+
+| Mandate | Source | Status |
+|---------|--------|--------|
+| BFF — never touch JWTs | GEMINI.md:23 | ✅ HttpOnly cookies, no JWT decoding |
+| CSRF Double Submit | GEMINI.md:23 | ✅ `X-CSRF-Token` on all POST/PUT/DELETE |
+| Headless — components pure | GEMINI.md:41 | ✅ All logic in hooks, components receive props |
+| Atomic Design | CODE 3.1 | ✅ `atoms/`, `molecules/`, `organisms/` |
+| Feature-sliced | CODE 3.1 | ✅ `features/expense,hooks/`, `features/admin,hooks/` |
+| State tiers | CODE 3.4 | ✅ Zustand (global), React Query (server), Context |
+| Suspense + Error Boundaries | CODE 3.3 | ✅ `ErrorFallback` catches 401/403 |
+| No console.log | CODE 4.2 | ✅ No direct usage |
+| Route guards | SITEMAP.md:79 | ✅ `middleware.ts` cookie check |
+| Sidebar role-conditional | SITEMAP.md:79 | ✅ `NavSidebar` dynamic sections |
+
+### Key Files (~35)
+
+| File | Purpose |
+|------|---------|
+| `lib/api.ts` | Fetch wrapper with CSRF injection, error mapping |
+| `lib/csrf.ts` | Read csrf_token cookie |
+| `middleware.ts` | Route guard — redirect unauthenticated |
+| `stores/appStore.ts` | Zustand global toast |
+| `app/providers.tsx` | React Query provider |
+| `components/atoms/` | Button, Input, Badge, Spinner |
+| `components/molecules/` | MetricCard |
+| `components/organisms/` | NavSidebar, ErrorFallback, GlobalToast |
+| `features/expense/hooks/` | useExpenseList, useExpenseDetail, useMutations (create/submit/approve/clarify/payout/delete) |
+| `features/approval/hooks/` | useApprovalList |
+| `features/payout/hooks/` | usePayoutList |
+| `features/admin/hooks/` | useCategories, useCurrencies |
+| `app/employee/` | dashboard, expenses list, expenses/[id], expenses/new |
+| `app/manager/` | approvals |
+| `app/finance/` | payouts |
+| `app/admin/` | categories |
+| `app/` | `/`, `/403`, `/404`, `/auth/login` |
+
+### Build Result
+```
+> bun run build
+✓ Compiled successfully in 6.1s
+ƒ Middleware 34.1 kB
+○ (Static) prerendered as static content
+ƒ (Dynamic) server-rendered on demand
+```

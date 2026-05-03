@@ -65,3 +65,10 @@ chmod 644 "$CERTS_OUT/root_ca.crt"
 
 echo "==> All certificates issued."
 ls -la "$CERTS_OUT"/
+
+# Copy to host-accessible directory for browser trust store import
+echo "==> Copying certs to host-accessible directory (/certs-local)..."
+cp -r "$CERTS_OUT"/* /certs-local/
+echo "   Root CA: infrastructure/pki/certs/root_ca.crt"
+echo "   Import this file into your browser/OS trust store."
+ls -la /certs-local/

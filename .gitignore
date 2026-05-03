@@ -16,6 +16,7 @@ infrastructure/nginx/certs/
 infrastructure/pki/step-ca/secrets/
 infrastructure/pki/step-ca/certs/
 infrastructure/pki/step-ca/db/
+infrastructure/pki/certs/
 *.pem
 *.key
 *.crt

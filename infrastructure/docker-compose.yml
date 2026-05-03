@@ -441,6 +441,7 @@ services:
     volumes:
       - step-ca-data:/home/step:ro
       - pki-certs:/certs
+      - ./pki/certs:/certs-local
       - ./pki/init-certs.sh:/pki/init-certs.sh:ro
     networks:
       - internal_net

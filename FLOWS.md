@@ -178,3 +178,32 @@ sequenceDiagram
         Kong-->>Browser: 204 No Content
     end
 ```
+
+---
+
+## 4. Domain State Machine (Expense Lifecycle)
+
+This diagram illustrates the lifecycle of an `ExpenseReport` from creation to final payout, including partial approvals and finance escalation.
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT : Create
+    DRAFT --> SUBMITTED : Submit (Employee)
+    SUBMITTED --> REJECTED : Reject All (Manager)
+    SUBMITTED --> APPROVED : Approve All (Manager)
+    SUBMITTED --> PARTIALLY_APPROVED : Approve Some, Reject Some
+    REJECTED --> DRAFT : Revise (Employee)
+    APPROVED --> PROCESSING_PAYMENT : Payout (Finance)
+    PARTIALLY_APPROVED --> PROCESSING_PAYMENT : Payout (Finance)
+    
+    %% Finance Clarification Flow
+    APPROVED --> CLARIFICATION_REQUESTED : Seek Clarification (Finance)
+    PARTIALLY_APPROVED --> CLARIFICATION_REQUESTED : Seek Clarification (Finance)
+    CLARIFICATION_REQUESTED --> DRAFT : Edit & Resubmit (Employee)
+
+    %% Payment Flow
+    PROCESSING_PAYMENT --> PAID : Webhook Success (System)
+    PROCESSING_PAYMENT --> PAYMENT_FAILED : Webhook Fail (System)
+    PAID --> [*]
+    PAYMENT_FAILED --> PROCESSING_PAYMENT : Retry Payout (Finance)
+```

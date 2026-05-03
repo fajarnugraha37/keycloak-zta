@@ -11,6 +11,9 @@ This document defines the Next.js frontend route structure, the purpose of each 
 | `/auth/callback`| OIDC Callback handler (sets HttpOnly cookies). | Public (None) |
 | `/403` | Generic Access Denied / Forbidden page. | Public (None) |
 | `/404` | Not Found page. | Public (None) |
+| `/500` | Internal Server Error page. | Public (None) |
+| `/502` | Bad Gateway page (e.g., when Kong cannot reach backend). | Public (None) |
+| `/504` | Gateway Timeout page. | Public (None) |
 
 ---
 

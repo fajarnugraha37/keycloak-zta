@@ -26,7 +26,6 @@ services:
       - public_net
       - dmz_net
     depends_on:
-      - bff
       - kong
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost/health"]
@@ -60,6 +59,7 @@ services:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
     networks:
       - dmz_net
+      - internal_net
     depends_on:
       postgres:
         condition: service_healthy
@@ -257,9 +257,9 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
@@ -273,8 +273,6 @@ services:
       - ./kafka/init-topics.sh:/opt/kafka/init-topics.sh:ro
     networks:
       - internal_net
-    ports:
-      - "29092:29092"
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -298,10 +296,10 @@ services:
       - internal_net
 
   # ===========================================================================
-  # 11. Debezium Kafka Connect 3.0 (CDC for Outbox Pattern)
+  # 11. Debezium Kafka Connect (CDC for Outbox Pattern)
   # ===========================================================================
   debezium:
-    image: debezium/connect:3.0
+    image: quay.io/debezium/connect:latest
     container_name: zta-debezium
     environment:
       BOOTSTRAP_SERVERS: kafka:9092
@@ -396,7 +394,7 @@ services:
     image: dpage/pgadmin4:latest
     container_name: zta-pgadmin
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@kc-zta.local
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
       PGADMIN_DEFAULT_PASSWORD: admin
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"

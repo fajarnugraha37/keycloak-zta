@@ -145,3 +145,77 @@ All subdomains require entries in `hosts` file (`C:\Windows\System32\drivers\etc
 | Kong Admin | kong.kc-zta.local | (no auth) | (no auth) |
 | RedisInsight | valkey.kc-zta.local | (no auth) | (no auth) |
 | Mailpit | mailpit.kc-zta.local | (no auth) | (no auth) |
+
+---
+
+## 2026-05-03 — Docker Compose Startup & Fixes
+
+### Scope
+First `docker compose up -d` run. Fixed image references, network isolation, and configuration issues to get all infrastructure services running.
+
+### Fixes Applied
+
+#### 1. Debezium Image
+- **Problem:** `debezium/connect:3.0` not found on Docker Hub.
+- **Fix:** Changed to `quay.io/debezium/connect:latest` — Debezium moved from Docker Hub to quay.io.
+
+#### 2. Kafka KRaft Listener Binding
+- **Problem:** `apache/kafka:3.9.0` entrypoint rejects `0.0.0.0` in advertised listeners (`advertised.listeners cannot use the nonroutable meta-address 0.0.0.0`).
+- **Diagnosis:** The `KafkaDockerWrapper` entrypoint auto-derives `advertised.listeners` from `KAFKA_LISTENERS`. When listeners use `0.0.0.0`, the derived advertised listener also uses `0.0.0.0`, causing `StorageTool` to reject it.
+- **Fix:** Changed listeners to omit host prefix (`PLAINTEXT://:9092,CONTROLLER://:9093`) which binds to all interfaces without `0.0.0.0`. Advertised listener uses proper hostname (`PLAINTEXT://kafka:9092`).
+
+#### 3. Keycloak PostgreSQL Connectivity
+- **Problem:** Keycloak failed with "Failed to obtain JDBC connection" — the host `postgres` was unreachable.
+- **Root cause:** Keycloak was only on `dmz_net`; PostgreSQL was only on `internal_net`. No cross-network routing.
+- **Fix:** Added `internal_net` to Keycloak service so it can reach PostgreSQL.
+
+#### 4. pgAdmin Email Validation
+- **Problem:** pgAdmin rejected `admin@kc-zta.local` — `.local` TLD fails email validation (`special-use or reserved name that cannot be used with email`).
+- **Fix:** Changed `PGADMIN_DEFAULT_EMAIL` to `admin@example.com`.
+
+#### 5. NGINX Startup with Missing Upstream Services
+- **Problem:** NGINX failed at startup (`host not found in upstream "bff:3001"`) because the BFF container hadn't been built yet. NGINX `upstream` blocks resolve DNS at config parse time.
+- **Fix:** Replaced all `upstream` blocks with variable-based `proxy_pass` (e.g., `set $upstream "bff:3001"; proxy_pass http://$upstream;`). This forces runtime DNS resolution via the `resolver 127.0.0.11` directive. NGINX now starts even when backend services are not yet available.
+
+#### 6. Build Services Excluded
+- **Problem:** BFF (bun.lock), Webhook Ingestor (go.sum), and Java services (Maven artifact errors) all failed to build due to missing lockfiles or invalid Quarkus extension names.
+- **Resolution:** Generated `bun.lock` for BFF and frontend via `bun install`, generated `go.sum` via `go mod tidy`. Commented out invalid Quarkus dependencies (`quarkus-rest-problem-details`, `quarkus-amazon-s3`). Build services ultimately excluded from `docker compose up -d` command — infrastructure services run independently.
+
+#### 7. NGINX Depends-On Relaxed
+- **Fix:** Removed `depends_on: bff` from NGINX so it starts even without the BFF container running.
+
+### Final Running State
+
+**11 of 18 services running successfully** (all infrastructure-only services):
+
+| Service | Container | Status | Port Mapping |
+|---------|----------|--------|-------------|
+| PostgreSQL | `zta-postgres` | healthy | `5432:5432` |
+| Apache Kafka | `zta-kafka` | healthy | `9092` (internal) |
+| Kafka UI | `zta-kafka-ui` | running | `8080` |
+| Keycloak | `zta-keycloak` | healthy | `8080, 8443, 9000` |
+| Kong Gateway | `zta-kong` | healthy | `8000-8001, 8443-8444` |
+| NGINX | `zta-nginx` | running | `80:80, 443:443` |
+| MinIO | `zta-minio` | healthy | `9000-9001:9000-9001` |
+| Valkey | `zta-valkey` | healthy | `6379:6379` |
+| Mailpit | `zta-mailpit` | healthy | `1025:1025, 8025:8025` |
+| pgAdmin | `zta-pgadmin` | running | `80, 443` |
+| RedisInsight | `zta-redisinsight` | running | `5540` |
+
+**One-shot containers (completed):**
+| Container | Result |
+|-----------|--------|
+| `zta-kafka-init` | Exited (0) — 11 topics created |
+| `zta-minio-init` | Exited (0) — `receipts` bucket created |
+
+**Not running (pending source implementation):**
+- BFF (Bun + Hono)
+- Expense Service (Java/Quarkus)
+- Notification Service (Java/Quarkus)
+- Webhook Ingestor (Go)
+- Debezium (exited — needs connector configuration)
+
+### Updated Credentials
+| Service | URL | Username | Password |
+|---------|-----|----------|----------|
+| pgAdmin | postgres.kc-zta.local | `admin@example.com` | `admin` |

@@ -283,3 +283,55 @@ Ran 18 tests across 2 files
 | zta-postgres | Up (healthy) |
 | zta-redisinsight | Up |
 | zta-valkey | Up (healthy) |
+
+---
+
+## 2026-05-03 — Phase 1 Re-Check: GEMINI.md / ARCHITECTURE.md / INFRASTRUCTURE.md Alignment
+
+### Scope
+Full audit of Phase 1 Infrastructure & Scaffolding against all three authoritative documents. Two gaps found and fixed.
+
+### Gap 1 — Smallstep CA (step-ca) Not in Docker Compose
+
+**Mandate:** ARCHITECTURE.md:44 and INFRASTRUCTURE.md:44-50 require internal PKI via Smallstep for mTLS between all internal services (Kong → Expense → Notification). The `infrastructure/pki/step-ca/` directory had `ca.json` and `.gitkeep` but no service in `docker-compose.yml`.
+
+**Fix:** Added `step-ca` service (service #15) using `smallstep/step-ca:latest` with Docker-native initialization env vars. Starts on internal_net, auto-generates root CA on first run, health check via `step ca health`. New volume `step-ca-data`.
+
+### Gap 2 — Debezium CDC Not Running
+
+**Mandate:** GEMINI.md:27, ARCHITECTURE.md:75, INFRASTRUCTURE.md:91 all mandate Debezium Kafka Connect for the Transactional Outbox pattern (CDC from outbox_events tables). Debezium was defined but exited with error.
+
+**Root cause:** `init-topics.sh` created `connect-offsets`, `connect-configs`, `connect-status` with `cleanup.policy=delete` (set in the for-loop for domain topics). Debezium requires `cleanup.policy=compact` for offset/status topics. The second section of the script that set `compact` was skipped because topics already existed with `--if-not-exists`.
+
+**Fix:** Removed connect topics from the domain topics array. Deleted existing bad topics from Kafka. Debezium now creates them automatically with correct `compact` policy on startup. Also fixed health check to use `curl` (available in image) with `127.0.0.1` (avoiding IPv6 `localhost` resolution).
+
+### Health Check Fixes
+
+| Service | Issue | Fix |
+|---------|-------|-----|
+| BFF | `localhost` resolves to IPv6 `::1` in Alpine | Changed to `127.0.0.1` |
+| NGINX | Same IPv6 issue | Changed to `127.0.0.1` |
+| Debezium | Used `wget` not available in image | Reverted to `curl` (available), changed to `127.0.0.1` |
+
+### Current Service Count
+
+**19 services defined** (unchanged from Phase 1), **14 running healthy**:
+
+| Service | Status | Network |
+|---------|--------|---------|
+| nginx | healthy | public_net + dmz_net |
+| bff | healthy | dmz_net + internal_net |
+| keycloak | healthy | dmz_net + internal_net |
+| kong | healthy | dmz_net + internal_net |
+| kafka | healthy | internal_net |
+| debezium | healthy | internal_net |
+| minio | healthy | dmz_net + internal_net |
+| valkey | healthy | dmz_net + internal_net |
+| postgres | healthy | internal_net |
+| step-ca | **healthy (NEW)** | internal_net |
+| mailpit | healthy | dmz_net + internal_net |
+| kafka-ui | running | dmz_net + internal_net |
+| pgadmin | running | dmz_net + internal_net |
+| redisinsight | running | dmz_net + internal_net |
+
+**5 pending (source code needed):** expense-service, notification-service, webhook-ingestor, kafka-init (completed), minio-init (completed).

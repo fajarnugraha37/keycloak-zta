@@ -29,11 +29,6 @@ declare -A TOPICS=(
   ["acl.dlq"]="ACL event DLQ"
   ["notification.dlq"]="Notification event DLQ"
   ["webhook.dlq"]="Webhook event DLQ"
-
-  # Debezium internal topics (auto-created if not present)
-  ["connect-configs"]="Debezium Connect config storage"
-  ["connect-offsets"]="Debezium Connect offset storage"
-  ["connect-status"]="Debezium Connect status storage"
 )
 
 for TOPIC in "${!TOPICS[@]}"; do

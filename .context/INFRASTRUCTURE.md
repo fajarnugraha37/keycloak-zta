@@ -8,21 +8,27 @@ For development and portfolio demonstration purposes, the entire infrastructure 
 
 ### Monorepo Structure Layout
 ```text
-/
+keycloak-zta/
 ├── apps/
-│   ├── frontend/         # Next.js application (SSG Views only)
-│   ├── bff/              # Bun + Hono/Elysia Backend-for-Frontend
-│   └── api-gateway/      # Kong declarative configuration
+│   ├── frontend/          # Next.js 15 SSG (Bun runtime)
+│   ├── bff/               # Bun + Hono BFF (OIDC, Cookie, CSRF)
+│   └── api-gateway/       # Kong declarative config (kong.yaml)
 ├── services/
-│   ├── expense/          # Java Quarkus application
-│   ├── notification/     # Java Quarkus application
-│   └── webhook-ingestor/ # Lightweight Go/Rust service
+│   ├── expense/           # Java 21 / Quarkus 3.19
+│   ├── notification/      # Java 21 / Quarkus 3.19
+│   └── webhook-ingestor/  # Go 1.24 or lightweight alternative
 ├── infrastructure/
 │   ├── docker-compose.yml
-│   ├── nginx/            # Edge proxy configs
-│   ├── pki/              # Smallstep CA configuration
-│   └── flyway/           # Standalone migration configs (if not embedded)
-└── packages/             # Shared TS packages/configs
+│   ├── nginx/
+│   │   └── nginx.conf
+│   ├── pki/
+│   │   └── step-ca/       # Step CA configs & cert generation scripts
+│   ├── flyway/            # Standalone migration SQL (if not embedded)
+│   ├── keycloak/          # Realm export JSON (pre-seeded)
+│   ├── kafka/             # Topic init scripts
+│   └── postgres/          # Init SQL (create schemas, default tables)
+├── packages/              # Shared TS utils, ESLint, Tailwind config
+└── .context/              # (existing docs)
 ```
 
 ---

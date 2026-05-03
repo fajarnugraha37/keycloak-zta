@@ -1,0 +1,20 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "KC-ZTA PostgreSQL",
+      "Group": "ZTA Infrastructure",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "zta_db",
+      "Username": "zta_user",
+      "SSLMode": "prefer",
+      "SSLCert": "",
+      "SSLKey": "",
+      "SSLCompression": true,
+      "Timeout": 30,
+      "UseSSHTunnel": false,
+      "TunnelPort": "22",
+      "TunnelAuthentication": 0
+    }
+  }
+}

@@ -343,6 +343,7 @@ services:
       - minio-data:/data
       - ./minio/init:/minio-init:ro
     networks:
+      - dmz_net
       - internal_net
     ports:
       - "9000:9000"
@@ -389,7 +390,57 @@ services:
       retries: 10
 
   # ===========================================================================
-  # 15. Mailpit — Local SMTP Server & Web Interface
+  # 15. pgAdmin — PostgreSQL Web Admin
+  # ===========================================================================
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: zta-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@kc-zta.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      - ./postgres/pgadmin-servers.json:/pgadmin4/servers.json:ro
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ===========================================================================
+  # 16. Kafka UI — Web-based Kafka Browser
+  # ===========================================================================
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: zta-kafka-ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: kc-zta
+      KAFKA_CLUSTERS_0_BOOTSTRAP_SERVERS: kafka:9092
+      SERVER_SERVLET_CONTEXT_PATH: /
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # ===========================================================================
+  # 17. RedisInsight — Valkey/Redis Web Admin
+  # ===========================================================================
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: zta-redisinsight
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      - valkey
+
+  # ===========================================================================
+  # 18. Mailpit — Local SMTP Server & Web Interface
   # ===========================================================================
   mailpit:
     image: axllent/mailpit:latest
@@ -401,6 +452,7 @@ services:
     volumes:
       - mailpit-data:/data
     networks:
+      - dmz_net
       - internal_net
     ports:
       - "8025:8025"
@@ -439,3 +491,5 @@ volumes:
     name: zta_valkey_data
   mailpit-data:
     name: zta_mailpit_data
+  pgadmin-data:
+    name: zta_pgadmin_data

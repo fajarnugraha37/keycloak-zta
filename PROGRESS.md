@@ -335,3 +335,63 @@ Full audit of Phase 1 Infrastructure & Scaffolding against all three authoritati
 | redisinsight | running | dmz_net + internal_net |
 
 **5 pending (source code needed):** expense-service, notification-service, webhook-ingestor, kafka-init (completed), minio-init (completed).
+
+---
+
+## 2026-05-03 — Phase 1b: TLS & mTLS Implementation
+
+### Scope
+Enforce Zero Trust at the network layer: NGINX TLS termination (HTTPS 443), NGINX → Kong mTLS (client certificate mutual authentication), Kong TLS (HTTPS 8443) with client cert verification. All certificates issued by Smallstep CA.
+
+### Architecture Compliance
+
+| Mandate | Source | Implementation |
+|---------|--------|---------------|
+| Edge TLS Termination on `*.kc-zta.local` | INFRASTRUCTURE.md:51 | NGINX serves HTTPS on 443 with `nginx.crt`/`nginx.key` from Step CA, HTTP→HTTPS redirect on port 80 |
+| mTLS between gateway and services | INFRASTRUCTURE.md:45-50, ARCHITECTURE.md:81 | NGINX presents `nginx-client.crt` to Kong, Kong verifies client certs via `root_ca.crt` |
+| Internal PKI via Smallstep | INFRASTRUCTURE.md:44-50 | Step CA auto-initializes, `cert-init` container issues all service certs |
+| Cookie-to-Bearer translation | INFRASTRUCTURE.md:68 | Kong routes `/api/*` to Expense Service (future) with JWT validation |
+
+### New/Modified Files
+
+| File | Action |
+|------|--------|
+| `infrastructure/pki/init-certs.sh` | **New** — Certificate issuance: waits for Step CA health, issues 4 certs (nginx, nginx-client, kong, kong-client) + copies root CA |
+| `infrastructure/nginx/nginx.conf` | **Rewritten** — All 8 server blocks now `listen 443 ssl` with `ssl_certificate`/`ssl_certificate_key`. Port 80 redirects to HTTPS. `/api/*` proxies to `kong:8443` with `proxy_ssl_*` directives (mTLS). |
+| `infrastructure/docker-compose.yml` | **Updated** — Added `cert-init` container (smallstep/step-cli, user:root), `pki-certs` shared volume, Kong HTTPS listener on 8443 with mTLS (`KONG_NGINX_HTTP_SSL_*`), NGINX/Kong `depends_on` cert-init completion |
+
+### Certificate Chain
+
+```
+Step CA (root_ca.crt)
+ ├── nginx.crt — NGINX server cert (SAN: *.kc-zta.local)
+ ├── nginx-client.crt — NGINX client cert for mTLS to Kong
+ ├── kong.crt — Kong server cert (SAN: kong, *.zta_internal)
+ ├── kong-client.crt — Kong client cert (for future service mTLS)
+ └── root_ca.crt — Trust anchor (mounted to all services)
+```
+
+### TLS Routing
+
+| Route | Protocol | Details |
+|-------|----------|---------|
+| Browser → NGINX | HTTPS (443) | TLS terminated, Step CA-signed cert |
+| NGINX → Kong API | HTTPS (8443) + mTLS | NGINX presents `nginx-client.crt`, Kong verifies via `root_ca.crt` |
+| NGINX → Admin UIs | HTTPS (443) then HTTP | Admin UIs (Keycloak, pgAdmin, MinIO, etc.) proxied via HTTP internally |
+| Kong → Services (future) | HTTPS + mTLS | Will use `kong-client.crt` |
+
+### Fixes Applied During Implementation
+
+| Issue | Fix |
+|-------|-----|
+| `step ca bootstrap` requires TTY | Removed bootstrap; pass `--root` and `--ca-url` directly to `step ca certificate` |
+| cert-init permission denied on /certs volume | Added `user: root` to cert-init container |
+| Kong `CLIENT_SSL` requires `client_ssl_cert_key` | Used `KONG_NGINX_HTTP_SSL_*` directives instead |
+| cert key files had `chmod 600` (kong user can't read) | Changed to `chmod 644` for key files |
+| NGINX health check hits port 80 (redirect) | Added `/health` endpoint on HTTP server before redirect |
+| Mixed `depends_on` format (short + long) | Normalized all to long format (`condition: service_*`) |
+| Kong service definition lost during edit | Restored full Kong service block with TLS config |
+
+### Current State
+
+**14/19 services running healthy** — all infrastructure services with full TLS/mTLS enforcement at the edge. HTTPS accessible at `https://kc-zta.local` and all subdomains with Step CA-signed certificates.

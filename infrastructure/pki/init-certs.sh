@@ -59,6 +59,9 @@ issue_cert "kong" "kong,kong.zta_internal,kong.zta_dmz,localhost"
 # Kong client cert — for mTLS from Kong to upstream services (future)
 issue_cert "kong-client" "kong-client"
 
+# Expense Service — server cert for mTLS from Kong
+issue_cert "expense-service" "expense-service,expense-service.zta_internal,localhost"
+
 # Copy CA root cert to output for trust stores
 cp "$ROOT_CRT" "$CERTS_OUT/root_ca.crt"
 chmod 644 "$CERTS_OUT/root_ca.crt"

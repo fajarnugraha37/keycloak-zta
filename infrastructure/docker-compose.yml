@@ -92,6 +92,9 @@ services:
       KONG_SSL_CERT_KEY: /certs/kong.key
       KONG_NGINX_HTTP_SSL_CLIENT_CERTIFICATE: /certs/root_ca.crt
       KONG_NGINX_HTTP_SSL_VERIFY_CLIENT: "optional_no_ca"
+      KONG_UPSTREAM_CLIENT_CERTIFICATE: /certs/kong-client.crt
+      KONG_UPSTREAM_CLIENT_CERTIFICATE_KEY: /certs/kong-client.key
+      KONG_LUA_SSL_TRUSTED_CERTIFICATE: /certs/root_ca.crt
       KONG_PLUGINS: bundled,correlation-id
       KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE: 10m
       KONG_LOG_LEVEL: info
@@ -159,7 +162,14 @@ services:
       QUARKUS_DATASOURCE_PASSWORD: zta_pass
       QUARKUS_KAFKA_STREAMS_BOOTSTRAP_SERVERS: kafka:9092
       QUARKUS_HTTP_PORT: 8081
+      QUARKUS_HTTP_SSL_PORT: 8443
+      QUARKUS_HTTP_SSL_CERTIFICATE_FILES: /certs/expense-service.crt
+      QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES: /certs/expense-service.key
+      QUARKUS_HTTP_SSL_CLIENT_AUTH: required
+      QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILE: /certs/root_ca.crt
       QUARKUS_LOG_LEVEL: INFO
+    volumes:
+      - pki-certs:/certs:ro
     networks:
       - internal_net
     depends_on:
@@ -167,8 +177,10 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      cert-init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/q/health"]
+      test: ["CMD", "wget", "--no-check-certificate", "-qO-", "https://127.0.0.1:8443/q/health"]
       interval: 15s
       timeout: 5s
       retries: 5

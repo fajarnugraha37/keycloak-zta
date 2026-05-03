@@ -458,3 +458,196 @@ Step CA (root_ca.crt)
 ### Current State
 
 **14/19 services running healthy** — all infrastructure services with full TLS/mTLS enforcement at the edge. HTTPS accessible at `https://kc-zta.local` and all subdomains with Step CA-signed certificates.
+
+---
+
+## 2026-05-03 — Phase 3: Expense Service (Java/Quarkus) Core Implementation
+
+### Scope
+Full implementation of the Expense Service microservice — JPA entities, DTOs, repositories, business logic with state machine, REST API controllers per openapi.yaml, RFC 7807 error handling, JWT auth filter, and outbox event publishing. **35 Java source files, Maven BUILD SUCCESS.**
+
+### Architecture Compliance
+
+| Mandate | Source | Implementation |
+|---------|--------|---------------|
+| Package by Feature (DDD Lite) | GEMINI.md:3, CODE 2.1 | `com.kczta.expense.api`, `.domain`, `.infrastructure` |
+| Strict Layering | CODE 2.2 | API (.api): HTTP mapping only. Domain (.domain): business rules. Infrastructure (.infrastructure): DB access |
+| DTO Isolation | GEMINI.md:3, CODE 2.3 | All API responses use record DTOs (`ExpenseReportResponse`, etc.) — `@Entity` never returned directly |
+| RFC 7807 errors | GEMINI.md:3, CODE 1.3 | `ProblemDetail` record + 4 ExceptionMappers (Validation, Not Found, Business Rule, Generic) |
+| Success envelopes | CODE 1.2 | `SuccessEnvelope<T>` record wrapping all 2xx responses |
+| Mandatory Pagination | CODE 1.2 | `PaginationMeta` record returned in all list endpoints |
+| BigDecimal for monetary | GEMINI.md:2.3, CODE 2.4 | `NUMERIC(19,4)` mapped to `BigDecimal` with `HALF_EVEN` rounding |
+| Optimistic Locking | GEMINI.md:2.2 | `@Version` column on `ExpenseReport` |
+| Transactional Outbox | GEMINI.md:2.2, ARCH 4.1 | `OutboxEventRepository.publish()` inserts outbox event in same transaction |
+| Implicit Ownership | ARCHITECTURE.md:3.2 | `ExpenseReportRepository.findByOwner()` filters by `createdBy` |
+| Isolated ACLs | ARCHITECTURE.md:3.2 | `AclRepository.findPermissions()` checks resource + user/attribute |
+| Structured JSON Logging | CODE 4.1 | `quarkus-logging-json` configured, `LOG.infof()` with structured messages |
+| No swallowed errors | CODE 1.3 | All catch blocks log at appropriate level |
+| API-First (OpenAPI) | GEMINI.md:4 | All endpoints mapped from `.context/openapi.yaml` |
+| State Machine | PRD.md:4.3, FLOWS.md:4 | 9 states with full transition logic in `ExpenseService` |
+| Partial Approval | PRD.md:4.3 | Line-item-level approve/reject in `ExpenseService.approveReject()` |
+| Soft Policy Violations | PRD.md:4.3 | Auto-flagged in `addLineItem()` when exceeding soft limits |
+
+### Files Created (35 Java files)
+
+#### Domain Layer (`.domain`) — `src/main/java/com/kczta/expense/domain/`
+| File | Purpose |
+|------|---------|
+| `BaseEntity.java` | `@MappedSuperclass` with id, createdAt, updatedAt, `@PreUpdate` |
+| `Currency.java` | `@Entity` for `currency` table |
+| `ExpenseCategory.java` | `@Entity` for `expense_category` with BigDecimal soft limit |
+| `UserProfileView.java` | `@Entity` read-only replica from Keycloak |
+| `ExpenseReport.java` | **Aggregate root** `@Entity` — status, amounts, `@Version`, `@OneToMany` lineItems + workflowHistory |
+| `ExpenseLineItem.java` | `@Entity` child — multi-currency, policy violation flags, audit columns |
+| `ExpenseWorkflowHistory.java` | `@Entity` transition log — fromStatus, toStatus, commentNote |
+| `OutboxEvent.java` | `@Entity` for outbox_events (Debezium CDC) |
+| `Acl.java` | `@Entity` for isolated acls table |
+| `ExpenseStatus.java` | Enum: DRAFT, SUBMITTED, CLARIFICATION_REQUESTED, APPROVED, PARTIALLY_APPROVED, REJECTED, PROCESSING_PAYMENT, PAID, PAYMENT_FAILED |
+| `LineItemStatus.java` | Enum: PENDING, CLARIFICATION_REQUESTED, APPROVED, REJECTED |
+| `ExpenseService.java` | **Core business logic** — state machine engine, authorization, BigDecimal calculations, outbox publishing |
+
+#### DTO Layer (`.api.dto`) — `src/main/java/com/kczta/expense/api/dto/`
+| File | Purpose |
+|------|---------|
+| `SuccessEnvelope.java` | `{ data, meta? }` wrapper |
+| `PaginationMeta.java` | page, limit, totalItems, totalPages |
+| `CreateReportRequest.java` | POST /expenses request body |
+| `CreateLineItemRequest.java` | Line item creation request |
+| `ApproveRejectRequest.java` | Manager approval with per-item actions |
+| `ClarificationRequest.java` | Finance clarification note |
+| `ExpenseReportResponse.java` | Full aggregate response with line items |
+| `LineItemResponse.java` | Single line item in responses |
+| `WorkflowHistoryResponse.java` | Single history entry |
+
+#### Infrastructure Layer (`.infrastructure`) — `src/main/java/com/kczta/expense/infrastructure/`
+| File | Purpose |
+|------|---------|
+| `ExpenseReportRepository.java` | Panache repo with `findByOwner()`, `findPendingByDepartment()`, `findApprovedForPayout()`, `findHistoryByOwner()`, `softDelete()` |
+| `OutboxEventRepository.java` | Publishes JSON-serialized events via Jackson |
+| `AclRepository.java` | `findPermissions()` with user + attribute matching |
+| `CurrencyRepository.java` | Panache repo |
+| `ExpenseCategoryRepository.java` | Panache repo |
+
+#### API Layer (`.api`) — `src/main/java/com/kczta/expense/api/`
+| File | Purpose |
+|------|---------|
+| `ExpenseResource.java` | REST controller — 13 endpoints mapping openapi.yaml |
+| `AdminResource.java` | Admin endpoints — categories, currencies, permissions |
+| `JwtAuthFilter.java` | JWT decoding filter — extracts claims from Bearer token, creates SecurityContext |
+
+#### Error Handling (`.api.error`) — `src/main/java/com/kczta/expense/api/error/`
+| File | Purpose |
+|------|---------|
+| `ProblemDetail.java` | RFC 7807 record with `FieldError` |
+| `ValidationExceptionMapper.java` | Maps `ConstraintViolationException` to 400 |
+| `NotFoundExceptionMapper.java` | Maps `NotFoundException` to 404 |
+| `IllegalStateExceptionMapper.java` | Maps business rule violations to 409 |
+| `GenericExceptionMapper.java` | Catch-all to 500 |
+
+### API Endpoints Implemented (per openapi.yaml)
+
+| Method | Path | Handler |
+|--------|------|---------|
+| GET | `/api/v1/expenses` | `list()` — paginated, owner-filtered |
+| POST | `/api/v1/expenses` | `create()` — draft with optional line items |
+| GET | `/api/v1/expenses/{id}` | `get()` — aggregate with ACL check |
+| DELETE | `/api/v1/expenses/{id}` | `delete()` — soft delete (DRAFT only) |
+| POST | `/api/v1/expenses/{id}/line-items` | `addLineItem()` — add to DRAFT |
+| POST | `/api/v1/expenses/{id}/submit` | `submit()` — DRAFT→SUBMITTED |
+| POST | `/api/v1/expenses/{id}/approve` | `approve()` — partial line-item approval |
+| POST | `/api/v1/expenses/{id}/clarify` | `clarify()` — finance escalation |
+| POST | `/api/v1/expenses/{id}/payout` | `payout()` — trigger disbursement |
+| GET | `/api/v1/expenses/history` | `history()` — paid/failed list |
+| GET | `/api/v1/expenses/{id}/workflow-history` | `workflowHistory()` — timeline |
+| GET | `/api/v1/expenses/metrics` | `metrics()` — dashboard summary |
+| GET | `/api/v1/admin/categories` | `listCategories()` |
+| POST | `/api/v1/admin/categories` | `createCategory()` |
+| GET | `/api/v1/admin/currencies` | `listCurrencies()` |
+| GET | `/api/v1/admin/permissions` | `listPermissions()` |
+
+### State Machine (FLOWS.md:4, PRD.md:4.3)
+
+```
+DRAFT → SUBMITTED (submit by owner)
+SUBMITTED → APPROVED | PARTIALLY_APPROVED | REJECTED (manager approve/reject)
+APPROVED | PARTIALLY_APPROVED → CLARIFICATION_REQUESTED (finance escalate)
+CLARIFICATION_REQUESTED → DRAFT (edit & re-submit)
+APPROVED | PARTIALLY_APPROVED → PROCESSING_PAYMENT (finance trigger)
+PROCESSING_PAYMENT → PAID | PAYMENT_FAILED (webhook)
+```
+
+### Business Rules Enforced
+
+1. **Immutability:** Once SUBMITTED, owner cannot edit/delete line items
+2. **Partial Approval:** Manager approves/rejects individual line items; report becomes PARTIALLY_APPROVED if mixed
+3. **Soft Limits:** Category soft limits auto-flag `isPolicyViolation = true` with reason
+4. **Multi-Currency:** `originalAmount × exchangeRate = baseCurrencyAmount` with HALF_EVEN rounding
+5. **Audit Trail:** Every state change logged in `expense_workflow_history` with actorId + comment
+6. **Outbox Events:** All state transitions publish to `outbox_events` for Debezium CDC
+7. **Soft Delete:** Only DRAFT reports, sets deleted_flag/timestamp/actor
+
+### Build Result
+```
+[INFO] BUILD SUCCESS
+[INFO] Compiling 35 source files with javac [debug release 21]
+[INFO] Quarkus augmentation completed in 5251ms
+```
+
+### Current State
+Expense Service compiles cleanly. Ready for Docker build and integration testing. Remaining: Dockerfile build verification, integration tests, file upload/download (MinIO proxy stream + presigned URLs).
+
+---
+
+## 2026-05-03 — Phase 3 Critical Fixes: JWT JWKS, mTLS, MinIO File Mgmt
+
+### Scope
+Three critical gaps found during audit. All fixed and verified with `BUILD SUCCESS`.
+
+### Fix 1 — JWT Not Cryptographically Validated (Critical Security)
+
+**Problem:** `JwtAuthFilter` decoded the JWT payload without verifying the signature against Keycloak's JWKS. Anyone could forge a JWT with arbitrary claims.
+
+**Fix:** Added `quarkus-smallrye-jwt` dependency. The extension automatically fetches the JWKS from `http://keycloak:8080/realms/kc-zta/protocol/openid-connect/certs`, validates the JWT signature, and injects a `JsonWebToken` via `SecurityIdentity`. Replaced the insecure `extractUser(securityContext)` with `extractUser()` using `SecurityIdentity.getPrincipal().getName()` and `getRoles()`. Added RBAC policies: `/api/*` requires authenticated, `/api/v1/admin/*` requires SYSTEM_ADMIN or FINANCE_ADMIN roles.
+
+| Before | After |
+|--------|-------|
+| `jwt.split("\\.")[1]` — base64 decode only, no signature check | SmallRye JWT fetches JWKS, verifies RS256 signature, validates exp/iss |
+| `SecurityContext` built from raw claims | `SecurityIdentity` provided by Quarkus after JWKS validation |
+| No role enforcement | `@RolesAllowed` + quarkus http auth policies |
+
+### Fix 2 — No mTLS Between Kong and Expense Service
+
+**Problem:** Kong connected to expense-service via `http://expense-service:8081` — plain HTTP, violating ZTA mandate for mTLS between services.
+
+**Fix:** 
+- Added `expense-service` cert to `init-certs.sh` (server cert)
+- Quarkus configured for HTTPS on port 8443 with client cert verification (`quarkus.http.ssl.client-auth=required`)
+- Kong service URL changed to `https://expense-service:8443`
+- Kong Docker env vars: `KONG_UPSTREAM_CLIENT_CERTIFICATE` + `KONG_UPSTREAM_CLIENT_CERTIFICATE_KEY` (kong-client.crt/key) for presenting client cert to expense-service
+- `KONG_LUA_SSL_TRUSTED_CERTIFICATE: /certs/root_ca.crt` for trusting expense-service's Step CA-signed cert
+- Expense service mounts `pki-certs` volume, depends on `cert-init` completion
+
+### Fix 3 — Missing MinIO File Upload/Download
+
+**Problem:** No file management endpoints despite ARCHITECTURE.md:65-66 mandating proxy-stream uploads and presigned URL downloads.
+
+**Fix:**
+- Added `io.minio:minio:8.5.17` dependency
+- Created `MinioFileService` — MinIO client with endpoint/credentials from env vars, upload with size limit (5MB) and MIME type allowlisting, presigned URL generation (15-second expiry), delete
+- Added 3 receipt endpoints to `ExpenseResource`:
+  - `POST /api/v1/expenses/{id}/receipt` — proxy-stream upload (owner/ACL check, DRAFT/CLARIFICATION_REQUESTED only)
+  - `GET /api/v1/expenses/{id}/receipt` — 302 redirect to presigned URL (owner/ACL check)
+  - `DELETE /api/v1/expenses/{id}/receipt` — delete receipt from MinIO + clear reference
+
+### Files Changed
+
+| File | Action |
+|------|--------|
+| `pom.xml` | +`quarkus-smallrye-jwt`, +`io.minio:minio:8.5.17` |
+| `application.properties` | +JWT JWKS config, HTTPS SSL config, auth policies |
+| `JwtAuthFilter.java` | **Rewritten** — uses SmallRye JWT `SecurityIdentity` instead of raw decode |
+| `ExpenseResource.java` | **Updated** — `extractUser()` from `SecurityIdentity`, +3 receipt endpoints, +MinioFileService injection |
+| `MinioFileService.java` | **New** — MinIO upload/download/delete with validation |
+| `infrastructure/init-certs.sh` | +expense-service cert |
+| `infrastructure/kong/kong.yaml` | Expense service URL → `https://expense-service:8443` |
+| `infrastructure/docker-compose.yml` | Expense service: +pki-certs volume, +SSL env vars, +cert-init dependency, +HTTPS health check. Kong: +upstream client cert + trust store |

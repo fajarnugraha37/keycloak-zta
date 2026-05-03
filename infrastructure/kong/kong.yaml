@@ -12,7 +12,7 @@ services:
   # Expense Service
   # ---------------------------------------------------------------------------
   - name: expense-service
-    url: http://expense-service:8081
+    url: https://expense-service:8443
     routes:
       - name: expense-routes
         paths:

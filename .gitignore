@@ -10,3 +10,31 @@ out/
 *.tsbuildinfo
 *.log
 *.env
+
+# Infrastructure
+infrastructure/nginx/certs/
+infrastructure/pki/step-ca/secrets/
+infrastructure/pki/step-ca/certs/
+infrastructure/pki/step-ca/db/
+*.pem
+*.key
+*.crt
+*.p12
+
+# Docker
+docker-compose.override.yml
+
+# Java
+target/
+*.class
+*.jar
+*.war
+.mvn/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Go
+services/webhook-ingestor/go.sum
+services/webhook-ingestor/webhook-ingestor
+
+# Bun
+bun.lock

@@ -1,0 +1,11 @@
+# Step CA bootstrap directory
+# The CA initializes itself automatically on first run via Docker environment variables.
+# Generated secrets and certs are stored in a Docker volume (not in this directory).
+# For manual bootstrap instructions, see README below.
+#
+# To manually initialize a CA outside Docker:
+#   step ca init --name "KC-ZTA CA" --provisioner admin --dns localhost --address :9000
+#
+# To generate a leaf certificate for a service:
+#   step ca certificate <service-name> <service-name>.crt <service-name>.key \
+#     --provisioner admin --ca-url https://step-ca:9000 --root /path/to/root_ca.crt

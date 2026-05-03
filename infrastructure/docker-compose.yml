@@ -1,0 +1,441 @@
+# =============================================================================
+# Corporate Expense & Reimbursement Platform — Docker Compose
+# Zero Trust Architecture (ZTA) | mTLS | Event-Driven | KRaft Kafka (no ZK)
+# =============================================================================
+# Network Isolation:
+#   public_net   — exposed to host (ports 80/443)
+#   dmz_net      — gateways, BFF, IdP, ingestor
+#   internal_net — microservices, DB, Kafka, MinIO, Valkey, CA
+# =============================================================================
+
+services:
+  # ===========================================================================
+  # 1. Edge Proxy — NGINX (TLS Termination, Static Files, Routing)
+  # ===========================================================================
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: zta-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ../apps/frontend/out:/usr/share/nginx/html:ro
+    networks:
+      - public_net
+      - dmz_net
+    depends_on:
+      - bff
+      - kong
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 2. Identity Provider — Keycloak 26 (LTS)
+  # ===========================================================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    container_name: zta-keycloak
+    command: ["start", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_PORT: 5432
+      KC_DB_URL_DATABASE: keycloak_db
+      KC_DB_USERNAME: keycloak_user
+      KC_DB_PASSWORD: keycloak_pass
+      KC_HOSTNAME: keycloak.kc-zta.local
+      KC_HOSTNAME_PORT: 8080
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    networks:
+      - dmz_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\nHost: localhost\n' >&3 && head -n1 <&3 | grep -q 200"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # ===========================================================================
+  # 3. API Gateway — Kong 3.8 (Policy Enforcement Point)
+  # ===========================================================================
+  kong:
+    image: kong:3.8
+    container_name: zta-kong
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yaml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_LISTEN: "0.0.0.0:8001"
+      KONG_PLUGINS: bundled,correlation-id
+      KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE: 10m
+      KONG_LOG_LEVEL: info
+    volumes:
+      - ./kong/kong.yaml:/etc/kong/kong.yaml:ro
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      - valkey
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ===========================================================================
+  # 4. BFF Service — Bun + Hono (OIDC, HttpOnly Cookies, CSRF)
+  # ===========================================================================
+  bff:
+    build:
+      context: ../apps/bff
+      dockerfile: Dockerfile
+    container_name: zta-bff
+    environment:
+      NODE_ENV: production
+      KEYCLOAK_REALM_URL: http://keycloak:8080/realms/kc-zta
+      KEYCLOAK_CLIENT_ID: bff-client
+      KEYCLOAK_CLIENT_SECRET: bff-client-secret
+      BFF_HOST: 0.0.0.0
+      BFF_PORT: 3001
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 5. Expense Service — Java 21 / Quarkus 3.19
+  # ===========================================================================
+  expense-service:
+    build:
+      context: ../services/expense
+      dockerfile: Dockerfile
+    container_name: zta-expense-service
+    environment:
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/zta_db?currentSchema=expense_schema
+      QUARKUS_DATASOURCE_USERNAME: zta_user
+      QUARKUS_DATASOURCE_PASSWORD: zta_pass
+      QUARKUS_KAFKA_STREAMS_BOOTSTRAP_SERVERS: kafka:9092
+      QUARKUS_HTTP_PORT: 8081
+      QUARKUS_LOG_LEVEL: INFO
+    networks:
+      - internal_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/q/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ===========================================================================
+  # 6. Notification Service — Java 21 / Quarkus 3.19
+  # ===========================================================================
+  notification-service:
+    build:
+      context: ../services/notification
+      dockerfile: Dockerfile
+    container_name: zta-notification-service
+    environment:
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/zta_db?currentSchema=notification_schema
+      QUARKUS_DATASOURCE_USERNAME: zta_user
+      QUARKUS_DATASOURCE_PASSWORD: zta_pass
+      QUARKUS_KAFKA_STREAMS_BOOTSTRAP_SERVERS: kafka:9092
+      QUARKUS_HTTP_PORT: 8082
+      QUARKUS_LOG_LEVEL: INFO
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    networks:
+      - internal_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/q/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ===========================================================================
+  # 7. Webhook Ingestor — Go 1.24
+  # ===========================================================================
+  webhook-ingestor:
+    build:
+      context: ../services/webhook-ingestor
+      dockerfile: Dockerfile
+    container_name: zta-webhook-ingestor
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: zta_db
+      DB_USER: zta_user
+      DB_PASSWORD: zta_pass
+      DB_SCHEMA: webhook_schema
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      VALKEY_ADDR: valkey:6379
+      HTTP_PORT: 8083
+    ports:
+      - "8083:8083"
+    networks:
+      - dmz_net
+      - internal_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ===========================================================================
+  # 8. PostgreSQL 17
+  # ===========================================================================
+  postgres:
+    image: postgres:17-alpine
+    container_name: zta-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - internal_net
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ===========================================================================
+  # 9. Apache Kafka 3.9 — KRaft mode (no Zookeeper)
+  # ===========================================================================
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: zta-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+      - ./kafka/init-topics.sh:/opt/kafka/init-topics.sh:ro
+    networks:
+      - internal_net
+    ports:
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+
+  # ===========================================================================
+  # 10. Kafka Topic Init — one-shot container
+  # ===========================================================================
+  kafka-init:
+    image: apache/kafka:3.9.0
+    container_name: zta-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/opt/kafka/init-topics.sh"]
+    volumes:
+      - ./kafka/init-topics.sh:/opt/kafka/init-topics.sh:ro
+    networks:
+      - internal_net
+
+  # ===========================================================================
+  # 11. Debezium Kafka Connect 3.0 (CDC for Outbox Pattern)
+  # ===========================================================================
+  debezium:
+    image: debezium/connect:3.0
+    container_name: zta-debezium
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: debezium-connect
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_PLUGIN_PATH: /kafka/connect
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/connectors"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+
+  # ===========================================================================
+  # 12. MinIO — S3-Compatible Object Storage
+  # ===========================================================================
+  minio:
+    image: minio/minio:latest
+    container_name: zta-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+      - ./minio/init:/minio-init:ro
+    networks:
+      - internal_net
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ===========================================================================
+  # 13. MinIO Bucket Init — one-shot container
+  # ===========================================================================
+  minio-init:
+    image: minio/mc:latest
+    container_name: zta-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/minio-init/create-buckets.sh"]
+    volumes:
+      - ./minio/init:/minio-init:ro
+    networks:
+      - internal_net
+
+  # ===========================================================================
+  # 14. Valkey 8 — Redis-compatible Cache & Distributed Locks
+  # ===========================================================================
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: zta-valkey
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkey-data:/data
+    networks:
+      - dmz_net
+      - internal_net
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ===========================================================================
+  # 15. Mailpit — Local SMTP Server & Web Interface
+  # ===========================================================================
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: zta-mailpit
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_MAX_MESSAGES: 5000
+    volumes:
+      - mailpit-data:/data
+    networks:
+      - internal_net
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/api/v1/info"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  public_net:
+    name: zta_public
+    driver: bridge
+  dmz_net:
+    name: zta_dmz
+    driver: bridge
+  internal_net:
+    name: zta_internal
+    driver: bridge
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  postgres-data:
+    name: zta_postgres_data
+  kafka-data:
+    name: zta_kafka_data
+  minio-data:
+    name: zta_minio_data
+  valkey-data:
+    name: zta_valkey_data
+  mailpit-data:
+    name: zta_mailpit_data

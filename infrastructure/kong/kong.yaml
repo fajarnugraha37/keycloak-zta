@@ -1,0 +1,141 @@
+# =============================================================================
+# Kong API Gateway — Declarative Configuration (DB-less mode)
+# ZTA Policy Enforcement Point: JWT, CSRF, Rate Limiting, Correlation IDs
+# =============================================================================
+
+_format_version: "3.0"
+_transform: true
+
+services:
+  # ---------------------------------------------------------------------------
+  # Expense Service
+  # ---------------------------------------------------------------------------
+  - name: expense-service
+    url: http://expense-service:8081
+    routes:
+      - name: expense-routes
+        paths:
+          - /api/v1/expenses
+        strip_path: false
+    plugins:
+      - name: correlation-id
+        config:
+          header_name: X-Request-ID
+          generator: uuid#counter
+          echo_downstream: true
+
+      - name: rate-limiting
+        config:
+          minute: 100
+          hour: 1000
+          policy: redis
+          redis_host: valkey
+          redis_port: 6379
+          redis_database: 0
+
+      - name: jwt
+        config:
+          cookie_names:
+            - access_token
+          uri_param_names:
+            - jwt
+          header_names:
+            - Authorization
+          claims_to_verify:
+            - exp
+          run_on_preflight: false
+          maximum_expiration: 3600
+
+      - name: pre-function
+        config:
+          access:
+            - |
+              -- CSRF Validation for state-mutating requests
+              local method = kong.request.get_method()
+              if method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE" then
+                local csrf_cookie = kong.request.get_header("Cookie") or ""
+                local csrf_header = kong.request.get_header("X-CSRF-Token")
+                if csrf_header then
+                  local cookie_val = csrf_cookie:match("csrf_token=([^;]+)")
+                  if cookie_val and cookie_val == csrf_header then
+                    return
+                  end
+                end
+                return kong.response.exit(403, { message = "CSRF validation failed" })
+              end
+
+  # ---------------------------------------------------------------------------
+  # Admin Routes — Categories & Currencies CRUD
+  # ---------------------------------------------------------------------------
+  - name: expense-admin-service
+    url: http://expense-service:8081
+    routes:
+      - name: admin-categories
+        paths:
+          - /api/v1/admin/categories
+          - /api/v1/admin/currencies
+          - /api/v1/admin/users
+          - /api/v1/admin/permissions
+        strip_path: false
+    plugins:
+      - name: correlation-id
+        config:
+          header_name: X-Request-ID
+          generator: uuid#counter
+          echo_downstream: true
+
+      - name: rate-limiting
+        config:
+          minute: 50
+          hour: 500
+          policy: redis
+          redis_host: valkey
+          redis_port: 6379
+
+      - name: jwt
+        config:
+          cookie_names:
+            - access_token
+          claims_to_verify:
+            - exp
+
+      - name: pre-function
+        config:
+          access:
+            - |
+              local method = kong.request.get_method()
+              if method ~= "GET" then
+                local csrf_cookie = kong.request.get_header("Cookie") or ""
+                local csrf_header = kong.request.get_header("X-CSRF-Token")
+                if csrf_header then
+                  local cookie_val = csrf_cookie:match("csrf_token=([^;]+)")
+                  if cookie_val and cookie_val == csrf_header then
+                    return
+                  end
+                end
+                return kong.response.exit(403, { message = "CSRF validation failed" })
+              end
+
+  # ---------------------------------------------------------------------------
+  # Metric / Dashboard Endpoints
+  # ---------------------------------------------------------------------------
+  - name: expense-metrics
+    url: http://expense-service:8081
+    routes:
+      - name: metrics-routes
+        paths:
+          - /api/v1/metrics
+        strip_path: false
+    plugins:
+      - name: correlation-id
+        config:
+          header_name: X-Request-ID
+          generator: uuid#counter
+          echo_downstream: true
+
+      - name: jwt
+        config:
+          cookie_names:
+            - access_token
+          claims_to_verify:
+            - exp

@@ -1,0 +1,311 @@
+{
+  "id": "kc-zta",
+  "realm": "kc-zta",
+  "displayName": "Corporate Expense Platform",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "accessTokenLifespanForImplicitFlow": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": false,
+  "accessCodeLifespan": 60,
+  "accessCodeLifespanUserAction": 300,
+  "accessCodeLifespanLogin": 1800,
+  "actionTokenGeneratedByAdminLifespan": 43200,
+  "actionTokenGeneratedByUserLifespan": 300,
+  "oauth2DeviceCodeLifespan": 600,
+  "oauth2DevicePollingInterval": 5,
+  "defaultSignatureAlgorithm": "RS256",
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "defaultRole": {
+    "name": "default-roles-kc-zta",
+    "description": "Default roles for kc-zta realm"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "EMPLOYEE",
+        "description": "Base role for all platform users"
+      },
+      {
+        "name": "MANAGER",
+        "description": "Team managers who approve expenses",
+        "composite": true,
+        "composites": {
+          "realm": ["EMPLOYEE"]
+        }
+      },
+      {
+        "name": "FINANCE",
+        "description": "Finance team for payouts and clarifications",
+        "composite": true,
+        "composites": {
+          "realm": ["EMPLOYEE"]
+        }
+      },
+      {
+        "name": "FINANCE_ADMIN",
+        "description": "Finance administrators with master data management access",
+        "composite": true,
+        "composites": {
+          "realm": ["FINANCE"]
+        }
+      },
+      {
+        "name": "SYSTEM_ADMIN",
+        "description": "System administrators with full platform access",
+        "composite": true,
+        "composites": {
+          "realm": ["MANAGER", "FINANCE_ADMIN"]
+        }
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "Engineering",
+      "attributes": {
+        "department_id": ["dept-engineering"],
+        "department_name": ["Engineering"]
+      }
+    },
+    {
+      "name": "Finance",
+      "attributes": {
+        "department_id": ["dept-finance"],
+        "department_name": ["Finance"]
+      }
+    },
+    {
+      "name": "Human Resources",
+      "attributes": {
+        "department_id": ["dept-hr"],
+        "department_name": ["Human Resources"]
+      }
+    },
+    {
+      "name": "Sales",
+      "attributes": {
+        "department_id": ["dept-sales"],
+        "department_name": ["Sales"]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "bff-client",
+      "name": "BFF Service (Bun + Hono)",
+      "description": "Backend-for-Frontend OIDC confidential client",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "redirectUris": [
+        "http://kc-zta.local/auth/callback",
+        "http://localhost:3000/auth/callback"
+      ],
+      "webOrigins": [
+        "http://kc-zta.local",
+        "http://localhost:3000"
+      ],
+      "protocolMappers": [
+        {
+          "name": "department_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "department_id",
+            "claim.name": "department_id",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "department_name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "department_name",
+            "claim.name": "department_name",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "full_name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "group_membership",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "kong-gateway",
+      "name": "Kong API Gateway",
+      "description": "Kong Policy Enforcement Point (bearer-only)",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "expense-service",
+      "name": "Expense Service (Quarkus)",
+      "description": "Core expense management microservice",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "notification-service",
+      "name": "Notification Service (Quarkus)",
+      "description": "Email notification microservice",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@kc-zta.local",
+      "firstName": "Alice",
+      "lastName": "Anderson",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["EMPLOYEE"],
+      "groups": ["Engineering"],
+      "attributes": {
+        "department_id": ["dept-engineering"],
+        "department_name": ["Engineering"]
+      }
+    },
+    {
+      "username": "bob",
+      "email": "bob@kc-zta.local",
+      "firstName": "Bob",
+      "lastName": "Builder",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["EMPLOYEE", "MANAGER"],
+      "groups": ["Engineering"],
+      "attributes": {
+        "department_id": ["dept-engineering"],
+        "department_name": ["Engineering"]
+      }
+    },
+    {
+      "username": "charlie",
+      "email": "charlie@kc-zta.local",
+      "firstName": "Charlie",
+      "lastName": "Chaplin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["EMPLOYEE", "MANAGER"],
+      "groups": ["Sales"],
+      "attributes": {
+        "department_id": ["dept-sales"],
+        "department_name": ["Sales"]
+      }
+    },
+    {
+      "username": "diana",
+      "email": "diana@kc-zta.local",
+      "firstName": "Diana",
+      "lastName": "Dollar",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["EMPLOYEE", "FINANCE"],
+      "groups": ["Finance"],
+      "attributes": {
+        "department_id": ["dept-finance"],
+        "department_name": ["Finance"]
+      }
+    },
+    {
+      "username": "eve",
+      "email": "eve@kc-zta.local",
+      "firstName": "Eve",
+      "lastName": "Enterprise",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["EMPLOYEE", "SYSTEM_ADMIN"],
+      "groups": ["Engineering"],
+      "attributes": {
+        "department_id": ["dept-engineering"],
+        "department_name": ["Engineering"]
+      }
+    }
+  ]
+}

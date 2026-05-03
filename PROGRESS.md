@@ -651,3 +651,86 @@ Three critical gaps found during audit. All fixed and verified with `BUILD SUCCE
 | `infrastructure/init-certs.sh` | +expense-service cert |
 | `infrastructure/kong/kong.yaml` | Expense service URL → `https://expense-service:8443` |
 | `infrastructure/docker-compose.yml` | Expense service: +pki-certs volume, +SSL env vars, +cert-init dependency, +HTTPS health check. Kong: +upstream client cert + trust store |
+
+---
+
+## 2026-05-03 — Phase 3b: ZTA Enforcement, Outbox, Idempotency, DLQ, ACL Sync, Kafka Consumers
+
+### Scope
+Deep audit of Expense Service against ARCHITECTURE.md, GEMINI.md mandate compliance. Multiple critical gaps fixed.
+
+### Gap 1 — ZTA Authorization Not at Query Level
+
+**Problem:** `requireOwnerOrAcl()` was a post-fetch check (load then check). ARCHITECTURE.md:60-61 mandates "Authorization is enforced at the database query level" with implicit ownership AND explicit ACL filtering INLINE in SQL.
+
+**Fix:** Rewrote `ExpenseReportRepository`:
+- `findAllAccessibleByUser(userId, attributes, page, limit)` — SQL combines `createdBy = userId` OR `id IN (SELECT resourceId FROM Acl WHERE grantedToUserId = ? OR grantedToAttribute IN ?)`
+- `findByIdIfAccessible(id, userId, attributes)` — same combined filter for single fetch
+- `countAccessibleByUser()` — count with same combined filter
+- `findHistoryByUser()` — history with ownership+ACL filtering
+- Updated `ExpenseResource.extractUser()` to build ABAC attributes from JWT claims (`department_*`, `role_*`)
+
+### Gap 2 — Transactional Outbox Not in Same Transaction
+
+**Problem:** Outbox event publishing was not guaranteed to be in the same ACID transaction as the DB mutation (GEMINI.md:2.2 requires single ACID transaction).
+
+**Fix:** All `ExpenseService` methods are `@Transactional`. `outboxRepo.publish()` is called within the method body — part of the same JPA transaction. Outbox event is only committed if the DB mutation succeeds.
+
+### Gap 3 — No SecurityException → RFC 7807 Mapping
+
+**Problem:** `SecurityException` from `requireOwnerOrAcl()` was not caught by any ExceptionMapper — returned raw 500.
+
+**Fix:** Created `SecurityExceptionMapper` mapping `SecurityException` → 403 Forbidden with RFC 7807 `ProblemDetail`.
+
+### Gap 4 — No Idempotent Kafka Consumer (ARCHITECTURE.md:76-77)
+
+**Problem:** Kafka consumers had no idempotency — duplicate messages would cause duplicate processing.
+
+**Fix:**
+- Created `ProcessedEvent` entity + `ProcessedEventRepository` (`processed_events` table)
+- All 3 Kafka consumers check `isAlreadyProcessed(eventId)` before processing
+- `markProcessed(eventId, topic)` called after successful processing
+- V2 Flyway migration added `processed_events` table
+- Postgres init SQL updated with `processed_events` table
+
+### Gap 5 — No Dead Letter Queue (ARCHITECTURE.md:78)
+
+**Problem:** Poison pill messages had no DLQ routing — would block the consumer indefinitely.
+
+**Fix:** Configured SmallRye Reactive Messaging `failure-strategy=dead-letter-queue` for all 3 consumers. Each consumer maps to a `.dlq` topic:
+- `user-events-in` → `user.dlq`
+- `payout-events-in` → `payout.dlq`
+- `acl-events-in` → `acl.dlq`
+
+### Gap 6 — No ACL Synchronization via Kafka (ARCHITECTURE.md:61)
+
+**Problem:** "If global permission changes occur, they are synchronized via Kafka events" — no ACL event publishing.
+
+**Fix:** `AdminResource.createPermission()` and `deletePermission()` publish outbox events (`AclCreated`/`AclDeleted`) with full ACL payload. Kafka consumer `onAclEvent()` consumes `acl.events` and creates/deletes local ACL records idempotently.
+
+### Gap 7 — No Event Consumption (CQRS, Payout Results)
+
+**Problem:** Expense Service had no Kafka consumers for:
+- User profile sync (CQRS materialized views per PRD.md:4.4)
+- Payout results from Webhook Ingestor
+
+**Fix:** Created `KafkaEventHandlers` with 3 consumers:
+1. `onUserEvent()` — consumes `user.events`, upserts `user_profiles_view`
+2. `onPayoutEvent()` — consumes `payout.events`, updates report status (PAID/PAYMENT_FAILED)
+3. `onAclEvent()` — consumes `acl.events`, creates/deletes ACL records
+
+### Files Changed
+
+| File | Action |
+|------|--------|
+| `ExpenseReportRepository.java` | **Rewritten** — ZTA query-level ownership+ACL SQL filtering |
+| `ExpenseService.java` | **Rewritten** — outbox embedded in `@Transactional`, cleaner method signatures |
+| `ExpenseResource.java` | **Rewritten** — uses ZTA repository methods, extracts ABAC attributes from JWT |
+| `AdminResource.java` | **Rewritten** — ACL create/delete with outbox event publishing for cross-service sync |
+| `KafkaEventHandlers.java` | **New** — 3 idempotent consumers with DLQ, CQRS, ACL sync |
+| `ProcessedEvent.java` | **New** — idempotency entity |
+| `ProcessedEventRepository.java` | **New** — idempotency check/mark |
+| `SecurityExceptionMapper.java` | **New** — SecurityException → 403 RFC 7807 |
+| `application.properties` | **Updated** — 3 Kafka consumer channels with DLQ, JWT auth policies |
+| `V2__add_processed_events.sql` | **New** — Flyway migration for idempotency table |
+| `02-create-schemas.sql` | **Updated** — added `processed_events` to init SQL |

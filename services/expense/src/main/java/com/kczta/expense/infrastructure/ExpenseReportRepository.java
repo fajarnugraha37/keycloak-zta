@@ -2,7 +2,6 @@ package com.kczta.expense.infrastructure;
 
 import com.kczta.expense.domain.ExpenseReport;
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
-import io.quarkus.panache.common.Parameters;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.List;
@@ -11,49 +10,67 @@ import java.util.UUID;
 @ApplicationScoped
 public class ExpenseReportRepository implements PanacheRepositoryBase<ExpenseReport, UUID> {
 
-    public List<ExpenseReport> findByOwner(UUID userId, int page, int limit) {
-        return find("createdBy = ?1 and deletedFlag = false order by updatedAt desc",
-                userId)
+    /**
+     * ZTA: Find reports accessible by user — implicit ownership OR explicit ACL.
+     * ARCHITECTURE.md:60-61 — Authorization enforced at database query level.
+     */
+    public List<ExpenseReport> findAllAccessibleByUser(UUID userId, List<String> attributes, int page, int limit) {
+        var q = "deletedFlag = false and (createdBy = :userId " +
+                "or id in (select a.resourceId from Acl a where a.resourceType = 'ExpenseReport' " +
+                "and (a.grantedToUserId = :userId or a.grantedToAttribute in :attributes))) " +
+                "order by updatedAt desc";
+        return find(q, io.quarkus.panache.common.Parameters
+                        .with("userId", userId)
+                        .and("attributes", attributes))
                 .page(page, limit)
                 .list();
     }
 
-    public long countByOwner(UUID userId) {
-        return count("createdBy = ?1 and deletedFlag = false", userId);
+    public long countAccessibleByUser(UUID userId, List<String> attributes) {
+        return count("deletedFlag = false and (createdBy = ?1 " +
+                "or id in (select a.resourceId from Acl a where a.resourceType = 'ExpenseReport' " +
+                "and (a.grantedToUserId = ?1 or a.grantedToAttribute in ?2)))",
+                userId, attributes);
     }
 
     public List<ExpenseReport> findPendingByDepartment(UUID departmentId, int page, int limit) {
-        return find("currentAssigneeGroupId = ?1 and status = ?2 and deletedFlag = false order by submittedAt asc",
-                departmentId, "SUBMITTED")
+        return find("currentAssigneeGroupId = ?1 and status = 'SUBMITTED' and deletedFlag = false order by submittedAt asc",
+                departmentId)
                 .page(page, limit)
                 .list();
-    }
-
-    public long countPendingByDepartment(UUID departmentId) {
-        return count("currentAssigneeGroupId = ?1 and status = ?2 and deletedFlag = false",
-                departmentId, "SUBMITTED");
     }
 
     public List<ExpenseReport> findApprovedForPayout(int page, int limit) {
-        return find("status in (?1, ?2) and deletedFlag = false order by approvedAt asc",
-                "APPROVED", "PARTIALLY_APPROVED")
+        return find("status in ('APPROVED', 'PARTIALLY_APPROVED') and deletedFlag = false order by approvedAt asc")
                 .page(page, limit)
                 .list();
     }
 
-    public long countApprovedForPayout() {
-        return count("status in (?1, ?2) and deletedFlag = false",
-                "APPROVED", "PARTIALLY_APPROVED");
-    }
-
-    public List<ExpenseReport> findHistoryByOwner(UUID userId, int page, int limit) {
-        return find("createdBy = ?1 and status in (?2, ?3) and deletedFlag = false order by updatedAt desc",
-                userId, "PAID", "PAYMENT_FAILED")
+    public List<ExpenseReport> findHistoryByUser(UUID userId, List<String> attributes, int page, int limit) {
+        var q = "deletedFlag = false and status in ('PAID', 'PAYMENT_FAILED') " +
+                "and (createdBy = :userId " +
+                "or id in (select a.resourceId from Acl a where a.resourceType = 'ExpenseReport' " +
+                "and (a.grantedToUserId = :userId or a.grantedToAttribute in :attributes))) " +
+                "order by updatedAt desc";
+        return find(q, io.quarkus.panache.common.Parameters
+                        .with("userId", userId)
+                        .and("attributes", attributes))
                 .page(page, limit)
                 .list();
     }
 
-    public ExpenseReport findByIdWithLineItems(UUID id) {
+    public ExpenseReport findByIdIfAccessible(UUID id, UUID userId, List<String> attributes) {
+        var q = "id = :id and deletedFlag = false and (createdBy = :userId " +
+                "or id in (select a.resourceId from Acl a where a.resourceType = 'ExpenseReport' " +
+                "and (a.grantedToUserId = :userId or a.grantedToAttribute in :attributes)))";
+        return find(q, io.quarkus.panache.common.Parameters
+                        .with("id", id)
+                        .and("userId", userId)
+                        .and("attributes", attributes))
+                .firstResult();
+    }
+
+    public ExpenseReport findById(UUID id) {
         return find("id = ?1 and deletedFlag = false", id).firstResult();
     }
 

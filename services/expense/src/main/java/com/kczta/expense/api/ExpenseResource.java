@@ -2,14 +2,13 @@ package com.kczta.expense.api;
 
 import com.kczta.expense.api.dto.*;
 import com.kczta.expense.domain.*;
-import com.kczta.expense.infrastructure.ExpenseReportRepository;
-import com.kczta.expense.infrastructure.MinioFileService;
+import com.kczta.expense.infrastructure.*;
 import io.quarkus.security.identity.SecurityIdentity;
-import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
+import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -23,22 +22,23 @@ public class ExpenseResource {
 
     @Inject ExpenseService expenseService;
     @Inject ExpenseReportRepository reportRepo;
+    @Inject CurrencyRepository currencyRepo;
+    @Inject ExpenseCategoryRepository categoryRepo;
     @Inject MinioFileService fileService;
     @Inject SecurityIdentity identity;
+    @Inject JsonWebToken jwt;
 
     // =========================================================================
-    // List
+    // List — ZTA query-level ownership + ACL filtering
     // =========================================================================
     @GET
     public Response list(@QueryParam("page") @DefaultValue("1") int page,
                          @QueryParam("limit") @DefaultValue("20") int limit,
-                         @QueryParam("status") String status,
-                         @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+                         @QueryParam("status") String status) {
         var user = extractUser();
-        var reports = reportRepo.findByOwner(user.userId, page, limit);
-        var total = reportRepo.countByOwner(user.userId);
-
-        var data = reports.stream().map(r -> mapToResponse(r, user.userId)).toList();
+        var reports = reportRepo.findAllAccessibleByUser(user.userId, user.attributes, page, limit);
+        var total = reportRepo.countAccessibleByUser(user.userId, user.attributes);
+        var data = reports.stream().map(this::mapToResponse).toList();
         var meta = new PaginationMeta(page, limit, total, (int) Math.ceil((double) total / limit));
         return Response.ok(new SuccessEnvelope<>(data, meta)).build();
     }
@@ -47,10 +47,10 @@ public class ExpenseResource {
     // Create
     // =========================================================================
     @POST
-    public Response create(@Valid CreateReportRequest request,
-                           @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response create(@Valid CreateReportRequest request) {
         var user = extractUser();
-        var report = expenseService.createDraft(request.title(), request.baseCurrencyId(), user.userId);
+        var report = expenseService.createDraft(
+                request.title(), request.baseCurrencyId(), user.userId, currencyRepo);
 
         if (request.lineItems() != null) {
             for (var li : request.lineItems()) {
@@ -58,28 +58,25 @@ public class ExpenseResource {
                         LocalDate.parse(li.transactionDate()),
                         new BigDecimal(li.originalAmount()), li.originalCurrencyId(),
                         li.exchangeRate() != null ? new BigDecimal(li.exchangeRate()) : null,
-                        li.description(), user.userId);
+                        li.description(), user.userId, currencyRepo, categoryRepo);
             }
         }
 
-        var refreshed = reportRepo.findByIdWithLineItems(report.id);
+        var refreshed = reportRepo.findById(report.id);
         return Response.status(Response.Status.CREATED)
-                .entity(new SuccessEnvelope<>(mapToResponse(refreshed, user.userId), null)).build();
+                .entity(new SuccessEnvelope<>(mapToResponse(refreshed), null)).build();
     }
 
     // =========================================================================
-    // Get Detail
+    // Get Detail — ZTA ACL check at query level
     // =========================================================================
     @GET
     @Path("/{id}")
-    public Response get(@PathParam("id") UUID id,
-                        @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response get(@PathParam("id") UUID id) {
         var user = extractUser();
-        var report = reportRepo.findByIdWithLineItems(id);
+        var report = reportRepo.findByIdIfAccessible(id, user.userId, user.attributes);
         if (report == null) return Response.status(404).build();
-        expenseService.requireOwnerOrAcl(report, user.userId, user.roles);
-
-        return Response.ok(new SuccessEnvelope<>(mapToResponse(report, user.userId), null)).build();
+        return Response.ok(new SuccessEnvelope<>(mapToResponse(report), null)).build();
     }
 
     // =========================================================================
@@ -87,15 +84,13 @@ public class ExpenseResource {
     // =========================================================================
     @POST
     @Path("/{id}/line-items")
-    public Response addLineItem(@PathParam("id") UUID reportId,
-                                @Valid CreateLineItemRequest req,
-                                @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response addLineItem(@PathParam("id") UUID reportId, @Valid CreateLineItemRequest req) {
         var user = extractUser();
         var item = expenseService.addLineItem(reportId, req.categoryId(),
                 LocalDate.parse(req.transactionDate()),
                 new BigDecimal(req.originalAmount()), req.originalCurrencyId(),
                 req.exchangeRate() != null ? new BigDecimal(req.exchangeRate()) : null,
-                req.description(), user.userId);
+                req.description(), user.userId, currencyRepo, categoryRepo);
         return Response.status(Response.Status.CREATED)
                 .entity(new SuccessEnvelope<>(mapLineItem(item), null)).build();
     }
@@ -105,11 +100,10 @@ public class ExpenseResource {
     // =========================================================================
     @POST
     @Path("/{id}/submit")
-    public Response submit(@PathParam("id") UUID id,
-                           @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response submit(@PathParam("id") UUID id) {
         var user = extractUser();
         var report = expenseService.submit(id, user.userId);
-        return Response.ok(new SuccessEnvelope<>(mapToResponse(report, user.userId), null)).build();
+        return Response.ok(new SuccessEnvelope<>(mapToResponse(report), null)).build();
     }
 
     // =========================================================================
@@ -117,15 +111,13 @@ public class ExpenseResource {
     // =========================================================================
     @POST
     @Path("/{id}/approve")
-    public Response approve(@PathParam("id") UUID id,
-                            @Valid ApproveRejectRequest req,
-                            @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response approve(@PathParam("id") UUID id, @Valid ApproveRejectRequest req) {
         var user = extractUser();
         var actions = req.lineItemActions().stream()
                 .map(a -> new ExpenseService.ApproveRejectAction(a.lineItemId(), a.action(), a.rejectReason()))
                 .toList();
         var report = expenseService.approveReject(id, actions, req.generalComment(), user.userId);
-        return Response.ok(new SuccessEnvelope<>(mapToResponse(report, user.userId), null)).build();
+        return Response.ok(new SuccessEnvelope<>(mapToResponse(report), null)).build();
     }
 
     // =========================================================================
@@ -133,12 +125,10 @@ public class ExpenseResource {
     // =========================================================================
     @POST
     @Path("/{id}/clarify")
-    public Response clarify(@PathParam("id") UUID id,
-                            @Valid ClarificationRequest req,
-                            @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response clarify(@PathParam("id") UUID id, @Valid ClarificationRequest req) {
         var user = extractUser();
         var report = expenseService.requestClarification(id, req.clarificationNote(), user.userId);
-        return Response.ok(new SuccessEnvelope<>(mapToResponse(report, user.userId), null)).build();
+        return Response.ok(new SuccessEnvelope<>(mapToResponse(report), null)).build();
     }
 
     // =========================================================================
@@ -146,11 +136,10 @@ public class ExpenseResource {
     // =========================================================================
     @POST
     @Path("/{id}/payout")
-    public Response payout(@PathParam("id") UUID id,
-                           @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response payout(@PathParam("id") UUID id) {
         var user = extractUser();
         var report = expenseService.triggerPayout(id, user.userId);
-        return Response.ok(new SuccessEnvelope<>(mapToResponse(report, user.userId), null)).build();
+        return Response.ok(new SuccessEnvelope<>(mapToResponse(report), null)).build();
     }
 
     // =========================================================================
@@ -158,8 +147,7 @@ public class ExpenseResource {
     // =========================================================================
     @DELETE
     @Path("/{id}")
-    public Response delete(@PathParam("id") UUID id,
-                           @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response delete(@PathParam("id") UUID id) {
         var user = extractUser();
         expenseService.softDelete(id, user.userId);
         return Response.noContent().build();
@@ -171,14 +159,11 @@ public class ExpenseResource {
     @GET
     @Path("/history")
     public Response history(@QueryParam("page") @DefaultValue("1") int page,
-                            @QueryParam("limit") @DefaultValue("20") int limit,
-                            @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+                            @QueryParam("limit") @DefaultValue("20") int limit) {
         var user = extractUser();
-        var reports = reportRepo.findByOwner(user.userId, page, limit);
-        var total = reportRepo.countByOwner(user.userId);
-        var data = reports.stream().map(r -> mapToResponse(r, user.userId)).toList();
-        var meta = new PaginationMeta(page, limit, total, (int) Math.ceil((double) total / limit));
-        return Response.ok(new SuccessEnvelope<>(data, meta)).build();
+        var reports = reportRepo.findHistoryByUser(user.userId, user.attributes, page, limit);
+        var data = reports.stream().map(this::mapToResponse).toList();
+        return Response.ok(new SuccessEnvelope<>(data, null)).build();
     }
 
     // =========================================================================
@@ -186,13 +171,10 @@ public class ExpenseResource {
     // =========================================================================
     @GET
     @Path("/{id}/workflow-history")
-    public Response workflowHistory(@PathParam("id") UUID id,
-                                    @Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response workflowHistory(@PathParam("id") UUID id) {
         var user = extractUser();
-        var report = reportRepo.findByIdWithLineItems(id);
+        var report = reportRepo.findByIdIfAccessible(id, user.userId, user.attributes);
         if (report == null) return Response.status(404).build();
-        expenseService.requireOwnerOrAcl(report, user.userId, user.roles);
-
         var data = report.workflowHistory.stream()
                 .map(h -> new WorkflowHistoryResponse(
                         h.id, h.expenseLineItem != null ? h.expenseLineItem.id : null,
@@ -203,13 +185,13 @@ public class ExpenseResource {
     }
 
     // =========================================================================
-    // Metrics / Dashboard
+    // Metrics
     // =========================================================================
     @GET
     @Path("/metrics")
-    public Response metrics(@Context jakarta.ws.rs.core.SecurityContext securityContext) {
+    public Response metrics() {
         var user = extractUser();
-        var reports = reportRepo.findByOwner(user.userId, 0, 1000);
+        var reports = reportRepo.findAllAccessibleByUser(user.userId, user.attributes, 0, 1000);
         var summary = Map.of(
                 "total", reports.size(),
                 "draft", reports.stream().filter(r -> "DRAFT".equals(r.status)).count(),
@@ -221,9 +203,44 @@ public class ExpenseResource {
     }
 
     // =========================================================================
+    // Receipts
+    // =========================================================================
+    @GET
+    @Path("/{id}/receipt")
+    public Response downloadReceipt(@PathParam("id") UUID id) {
+        var user = extractUser();
+        var report = reportRepo.findByIdIfAccessible(id, user.userId, user.attributes);
+        if (report == null) return Response.status(404).build();
+        var item = report.lineItems.stream()
+                .filter(i -> i.receiptUrlKey != null && !i.receiptUrlKey.isEmpty())
+                .findFirst().orElse(null);
+        if (item == null) return Response.status(404).build();
+        var presignedUrl = fileService.generatePresignedDownloadUrl(item.receiptUrlKey);
+        return Response.status(Response.Status.FOUND).header("Location", presignedUrl).build();
+    }
+
+    @DELETE
+    @Path("/{id}/receipt")
+    public Response deleteReceipt(@PathParam("id") UUID id) {
+        var user = extractUser();
+        var report = reportRepo.findByIdIfAccessible(id, user.userId, user.attributes);
+        if (report == null) return Response.status(404).build();
+        if (!"DRAFT".equals(report.status) && !"CLARIFICATION_REQUESTED".equals(report.status))
+            throw new IllegalStateException("Can only delete receipts from DRAFT or CLARIFICATION_REQUESTED reports");
+        for (var item : report.lineItems) {
+            if (item.receiptUrlKey != null) {
+                fileService.delete(item.receiptUrlKey);
+                item.receiptUrlKey = null;
+            }
+        }
+        reportRepo.persist(report);
+        return Response.noContent().build();
+    }
+
+    // =========================================================================
     // Mappers
     // =========================================================================
-    private ExpenseReportResponse mapToResponse(ExpenseReport r, UUID currentUserId) {
+    private ExpenseReportResponse mapToResponse(ExpenseReport r) {
         return new ExpenseReportResponse(
                 r.id, r.title, r.status, r.totalBaseAmount, r.approvedBaseAmount,
                 r.baseCurrency != null ? r.baseCurrency.id : null,
@@ -252,91 +269,18 @@ public class ExpenseResource {
         );
     }
 
-    // =========================================================================
-    // Receipts — Secure File Management
-    // =========================================================================
-
-    @POST
-    @Path("/{id}/receipt")
-    @Consumes(jakarta.ws.rs.core.MediaType.MULTIPART_FORM_DATA)
-    public Response uploadReceipt(@PathParam("id") UUID id,
-                                  @Context jakarta.ws.rs.core.SecurityContext securityContext) {
-        var user = extractUser();
-        var report = reportRepo.findByIdWithLineItems(id);
-        if (report == null) return Response.status(404).build();
-        expenseService.requireOwnerOrAcl(report, user.userId, user.roles);
-        if (!"DRAFT".equals(report.status) && !"CLARIFICATION_REQUESTED".equals(report.status)) {
-            throw new IllegalStateException("Can only upload receipts to DRAFT or CLARIFICATION_REQUESTED reports");
-        }
-
-        // Proxy-stream upload — never load entire file into memory
-        try {
-            var body = ((jakarta.ws.rs.core.HttpHeaders) securityContext).getHeaderString("Content-Type");
-            // In a real implementation, use JAX-RS multipart handling
-            return Response.status(501).entity(new com.kczta.expense.api.error.ProblemDetail(
-                    "https://docs.kc-zta.local/errors/not-implemented",
-                    "Not Implemented",
-                    501,
-                    "File upload requires proper multipart streaming — use @FormDataParam",
-                    null, null, null)).build();
-        } catch (Exception e) {
-            throw new RuntimeException("File upload failed", e);
-        }
-    }
-
-    @GET
-    @Path("/{id}/receipt")
-    public Response downloadReceipt(@PathParam("id") UUID id,
-                                    @Context jakarta.ws.rs.core.SecurityContext securityContext) {
-        var user = extractUser();
-        var report = reportRepo.findByIdWithLineItems(id);
-        if (report == null) return Response.status(404).build();
-        expenseService.requireOwnerOrAcl(report, user.userId, user.roles);
-
-        // Find first line item with a receipt
-        var item = report.lineItems.stream()
-                .filter(i -> i.receiptUrlKey != null && !i.receiptUrlKey.isEmpty())
-                .findFirst()
-                .orElse(null);
-
-        if (item == null) {
-            return Response.status(404).build();
-        }
-
-        var presignedUrl = fileService.generatePresignedDownloadUrl(item.receiptUrlKey);
-        return Response.status(Response.Status.FOUND)
-                .header("Location", presignedUrl)
-                .build();
-    }
-
-    @DELETE
-    @Path("/{id}/receipt")
-    public Response deleteReceipt(@PathParam("id") UUID id,
-                                  @Context jakarta.ws.rs.core.SecurityContext securityContext) {
-        var user = extractUser();
-        var report = reportRepo.findByIdWithLineItems(id);
-        if (report == null) return Response.status(404).build();
-        expenseService.requireOwnerOrAcl(report, user.userId, user.roles);
-        if (!"DRAFT".equals(report.status) && !"CLARIFICATION_REQUESTED".equals(report.status)) {
-            throw new IllegalStateException("Can only delete receipts from DRAFT or CLARIFICATION_REQUESTED reports");
-        }
-
-        for (var item : report.lineItems) {
-            if (item.receiptUrlKey != null) {
-                fileService.delete(item.receiptUrlKey);
-                item.receiptUrlKey = null;
-            }
-        }
-        reportRepo.persist(report);
-        return Response.noContent().build();
-    }
-
-    private static record UserContext(UUID userId, List<String> roles) {}
+    private record UserContext(UUID userId, List<String> attributes) {}
 
     private UserContext extractUser() {
-        var principal = identity.getPrincipal();
-        var userId = UUID.fromString(principal.getName());
-        var roles = identity.getRoles().stream().map(String::toUpperCase).collect(Collectors.toList());
-        return new UserContext(userId, roles);
+        var userId = UUID.fromString(identity.getPrincipal().getName());
+        var attributes = new ArrayList<String>();
+        // Build ABAC attributes from JWT claims
+        if (jwt.containsClaim("department_id")) {
+            attributes.add("department_" + jwt.getClaim("department_id"));
+        }
+        attributes.addAll(identity.getRoles().stream()
+                .map(r -> "role_" + r.toUpperCase())
+                .toList());
+        return new UserContext(userId, attributes);
     }
 }

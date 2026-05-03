@@ -1,0 +1,655 @@
+openapi: 3.0.3
+info:
+  title: Corporate Expense & Reimbursement API
+  version: 1.1.0
+  description: |-
+    API specification for the Corporate Expense Platform. 
+    Enforces Zero Trust Architecture, RFC 7807 for errors, and standard pagination.
+    Note: These endpoints are positioned behind the Kong API Gateway.
+servers:
+  - url: https://api.kc-zta.local
+    description: Local Development Gateway
+tags:
+  - name: Expense Core
+    description: Core expense lifecycle management
+  - name: Expense History
+    description: History and audit logs for expenses
+  - name: Receipts
+    description: Secure file upload/download via proxy streaming
+  - name: Admin Categories
+    description: Master data management for Expense Categories
+  - name: Admin Currencies
+    description: Master data management for Currencies
+  - name: Admin Webhooks
+    description: Webhook audit logs and replay management
+  - name: Admin Notifications
+    description: Notification templates and dispatch logs
+  - name: Admin Permissions
+    description: Explicit manual overrides for Isolated ACLs
+
+paths:
+  # ==========================================
+  # EXPENSE CORE
+  # ==========================================
+  /api/v1/expenses:
+    get:
+      tags:
+        - Expense Core
+      summary: List Expense Reports
+      description: Returns a paginated list of expenses. Enforces Implicit Ownership and ACLs based on user role (Employee, Manager, Finance).
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            description: Filter by status (e.g., DRAFT, SUBMITTED, APPROVED)
+      responses:
+        '200':
+          description: Paginated list of expenses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseListResponse'
+    post:
+      tags:
+        - Expense Core
+      summary: Create a new Draft Expense Report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - base_currency_id
+              properties:
+                title:
+                  type: string
+                base_currency_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Draft created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseDetailResponse'
+
+  /api/v1/expenses/{id}:
+    get:
+      tags:
+        - Expense Core
+      summary: Get Expense Detail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detailed aggregate including line items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseDetailResponse'
+    delete:
+      tags:
+        - Expense Core
+      summary: Delete Expense (Soft Delete)
+      description: Only possible if status is DRAFT.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Successfully soft-deleted
+
+  /api/v1/expenses/{id}/submit:
+    post:
+      tags:
+        - Expense Core
+      summary: Submit Draft for Approval
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Submitted successfully
+
+  /api/v1/expenses/{id}/approve:
+    post:
+      tags:
+        - Expense Core
+      summary: Manager Approval (Full or Partial)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                line_item_actions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      line_item_id:
+                        type: string
+                        format: uuid
+                      action:
+                        type: string
+                        enum: [APPROVE, REJECT]
+                      reject_reason:
+                        type: string
+                general_comment:
+                  type: string
+      responses:
+        '200':
+          description: Approval processed
+
+  /api/v1/expenses/{id}/clarify:
+    post:
+      tags:
+        - Expense Core
+      summary: Finance Escalate (Seek Clarification)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - clarification_note
+              properties:
+                clarification_note:
+                  type: string
+      responses:
+        '200':
+          description: Clarification requested
+
+  /api/v1/expenses/{id}/payout:
+    post:
+      tags:
+        - Expense Core
+      summary: Trigger Payout (Finance)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment processing initiated
+
+  # ==========================================
+  # EXPENSE HISTORY
+  # ==========================================
+  /api/v1/expenses/history:
+    get:
+      tags:
+        - Expense History
+      summary: Global Expense History (Dashboards)
+      description: Returns finalized reports (PAID, PAYMENT_FAILED) for Employee/Manager/Finance depending on JWT role.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseListResponse'
+
+  /api/v1/expenses/{id}/workflow-history:
+    get:
+      tags:
+        - Expense History
+      summary: Get Workflow Timeline
+      description: Fetch the chronological transition logs and minutes for a specific expense.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of history events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object # Maps to expense_workflow_history table
+
+  /api/v1/expenses/{id}/workflow-history/comment:
+    post:
+      tags:
+        - Expense History
+      summary: Add a Minute / Comment
+      description: Appends a note without changing the state.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comment_note]
+              properties:
+                comment_note:
+                  type: string
+                attachment_url_key:
+                  type: string
+      responses:
+        '201':
+          description: Comment added
+
+  # ==========================================
+  # RECEIPTS (FILE MGMT)
+  # ==========================================
+  /api/v1/expenses/{id}/receipt:
+    post:
+      tags:
+        - Receipts
+      summary: Upload Receipt (Proxy Stream)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Upload successful
+    get:
+      tags:
+        - Receipts
+      summary: Download Receipt
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '302':
+          description: Redirect to S3 Presigned URL
+
+  # ==========================================
+  # ADMIN: CATEGORIES
+  # ==========================================
+  /api/v1/admin/categories:
+    get:
+      tags:
+        - Admin Categories
+      summary: List Categories
+      responses:
+        '200':
+          description: List of expense categories
+    post:
+      tags:
+        - Admin Categories
+      summary: Create Category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                soft_limit_amount:
+                  type: number
+                limit_currency_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Category created
+
+  # ==========================================
+  # ADMIN: CURRENCIES
+  # ==========================================
+  /api/v1/admin/currencies:
+    get:
+      tags:
+        - Admin Currencies
+      summary: List Currencies
+      responses:
+        '200':
+          description: List of currencies
+
+  # ==========================================
+  # ADMIN: WEBHOOKS
+  # ==========================================
+  /api/v1/admin/webhooks:
+    get:
+      tags:
+        - Admin Webhooks
+      summary: List Webhook Audit Logs
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [RECEIVED, VALIDATED, PROCESSED_TO_KAFKA, ERROR]
+      responses:
+        '200':
+          description: Paginated webhook logs
+
+  /api/v1/admin/webhooks/{id}/replay:
+    post:
+      tags:
+        - Admin Webhooks
+      summary: Replay Failed Webhook
+      description: Manually triggers the re-publishing of a webhook payload to Kafka.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Replay initiated
+
+  # ==========================================
+  # ADMIN: NOTIFICATIONS
+  # ==========================================
+  /api/v1/admin/notifications/logs:
+    get:
+      tags:
+        - Admin Notifications
+      summary: List Dispatch Logs
+      description: View history of sent/failed emails.
+      responses:
+        '200':
+          description: Paginated notification logs
+          
+  /api/v1/admin/notifications/templates:
+    get:
+      tags:
+        - Admin Notifications
+      summary: List Templates
+      responses:
+        '200':
+          description: Email templates
+
+  # ==========================================
+  # ADMIN: PERMISSIONS (ACL)
+  # ==========================================
+  /api/v1/admin/permissions:
+    get:
+      tags:
+        - Admin Permissions
+      summary: List Explicit ACLs
+      description: View manual overrides in the ACL tables.
+      responses:
+        '200':
+          description: Paginated ACL list
+    post:
+      tags:
+        - Admin Permissions
+      summary: Create Manual ACL Override
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resource_type:
+                  type: string
+                resource_id:
+                  type: string
+                  format: uuid
+                granted_to_user_id:
+                  type: string
+                  format: uuid
+                permission_level:
+                  type: string
+      responses:
+        '201':
+          description: ACL created
+
+  # ==========================================
+  # BFF (BACKEND-FOR-FRONTEND) AUTH
+  # ==========================================
+  /auth/login:
+    get:
+      tags:
+        - BFF
+      summary: Initiate Login
+      description: Redirects the user browser to Keycloak's OIDC Auth URL.
+      responses:
+        '302':
+          description: Redirect to IdP
+
+  /auth/callback:
+    get:
+      tags:
+        - BFF
+      summary: OIDC Callback
+      description: Handles the authorization code exchange. Sets HttpOnly cookies (access_token, refresh_token) and a readable csrf_token cookie.
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to Dashboard
+
+  /auth/refresh:
+    post:
+      tags:
+        - BFF
+      summary: Silent Token Refresh
+      description: Uses the HttpOnly refresh_token cookie to get a new access token from Keycloak.
+      responses:
+        '200':
+          description: Tokens refreshed and cookies updated
+        '401':
+          description: Refresh token expired or invalid (Force Re-login)
+
+  /auth/logout:
+    post:
+      tags:
+        - BFF
+      summary: Logout
+      description: Revokes tokens in Keycloak and clears all local cookies.
+      responses:
+        '200':
+          description: Logged out successfully
+
+  # ==========================================
+  # PUBLIC WEBHOOK INGESTOR
+  # ==========================================
+  /webhooks/{provider}:
+    post:
+      tags:
+        - Admin Webhooks
+      summary: Receive External Webhook
+      description: Public endpoint in the DMZ for external payment providers. No JWT required, validates HMAC signature instead.
+      security: [] # Overrides global BearerAuth
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [stripe, bank]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Raw webhook payload
+      responses:
+        '200':
+          description: Webhook accepted and queued for processing
+        '401':
+          description: Invalid HMAC signature
+        '429':
+          description: Rate limit exceeded (Valkey)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+
+    ExpenseReportDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        status:
+          type: string
+        total_base_amount:
+          type: number
+        approved_base_amount:
+          type: number
+        created_by_name:
+          type: string
+        department_name:
+          type: string
+        submitted_at:
+          type: string
+          format: date-time
+
+    ExpenseListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpenseReportDTO'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    ExpenseDetailResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/ExpenseReportDTO'
+            - type: object
+              properties:
+                line_items:
+                  type: array
+                  items:
+                    type: object
+
+    RFC7807Error:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        trace_id:
+          type: string
+
+security:
+  - BearerAuth: []

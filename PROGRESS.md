@@ -733,4 +733,64 @@ Deep audit of Expense Service against ARCHITECTURE.md, GEMINI.md mandate complia
 | `SecurityExceptionMapper.java` | **New** — SecurityException → 403 RFC 7807 |
 | `application.properties` | **Updated** — 3 Kafka consumer channels with DLQ, JWT auth policies |
 | `V2__add_processed_events.sql` | **New** — Flyway migration for idempotency table |
-| `02-create-schemas.sql` | **Updated** — added `processed_events` to init SQL |
+| `02-create-schemas.sql` | **Updated** — removed duplicate DDL (Flyway owns table creation now) |
+
+---
+
+## 2026-05-03 — Phase 4a: Notification Service (Java/Quarkus)
+
+### Scope
+Full implementation of the Notification Service — Kafka consumer, email dispatch via Mailpit with Qute templating, idempotency, DLQ, admin API for templates and logs. **BUILD SUCCESS — 11 Java files.**
+
+### Architecture Compliance
+
+| Mandate | Source | Implementation |
+|---------|--------|---------------|
+| Idempotency | ARCHITECTURE.md:76-77 | `processed_events` table check before every handler |
+| DLQ | ARCHITECTURE.md:78 | `failure-strategy=dead-letter-queue` on expense-events-in |
+| Structured JSON logging | CODE 4.1 | `quarkus-logging-json` configured |
+| No swallowed errors | CODE 1.3 | All errors logged at ERROR/WARN with context |
+| Kafka consumer | GEMINI.md:2.2 | `@Incoming("expense-events-in")` with `@Transactional` |
+
+### Files Created (11 Java files)
+
+| File | Purpose |
+|------|---------|
+| `domain/ProcessedEvent.java` | Idempotency entity |
+| `domain/NotificationTemplate.java` | Email template entity with Qute HTML |
+| `domain/NotificationLog.java` | Dispatch log entity (SENT/FAILED) |
+| `domain/Acl.java` | Isolated ACL entity |
+| `domain/EmailService.java` | Qute template rendering + Mailer SMTP dispatch |
+| `infrastructure/ProcessedEventRepository.java` | Idempotency check/mark |
+| `infrastructure/NotificationTemplateRepository.java` | Template CRUD with active filter |
+| `infrastructure/NotificationLogRepository.java` | Paginated log queries |
+| `event/KafkaEventHandlers.java` | Expense event consumer — maps events to email templates |
+| `api/NotificationAdminResource.java` | Template management + dispatch logs with pagination |
+| `api/HealthResource.java` | Health endpoint |
+
+### Email Dispatch Flow
+```
+Kafka expense.events
+  ├─ ExpenseSubmitted     → EXPENSE_SUBMITTED template → email
+  ├─ ExpenseAPPROVED      → EXPENSE_APPROVED template  → email
+  ├─ ExpenseREJECTED      → EXPENSE_REJECTED template  → email
+  ├─ ExpensePAID          → EXPENSE_PAID template      → email
+  └─ ClarificationReq.    → CLARIFICATION_REQUESTED template → email
+```
+
+### Admin Endpoints
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/v1/admin/notifications/templates` | List all templates |
+| PUT | `/api/v1/admin/notifications/templates/{code}` | Update template |
+| GET | `/api/v1/admin/notifications/logs` | Paginated dispatch history |
+
+### Build Result
+```
+[INFO] BUILD SUCCESS
+[INFO] Compiling 14 source files with javac [debug release 21]
+```
+
+### Additional Artifacts
+- `GAP_ZTA.md` — mTLS gap audit for all communication paths (5 gaps found)
+- `GAP.md` — 51-gap audit of Expense Service against all 10 context documents

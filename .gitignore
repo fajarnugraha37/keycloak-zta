@@ -1,1 +1,12 @@
 .locals/
+node_modules/
+dist/
+build/
+out/
+.vscode/
+.idea/
+.next/
+*.DS_Store
+*.tsbuildinfo
+*.log
+*.env

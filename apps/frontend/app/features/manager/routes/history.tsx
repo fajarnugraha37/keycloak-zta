@@ -1,4 +1,4 @@
-import { FilterBar } from "../../../components/ui/FilterBar"
+﻿import { FilterBar } from "../../../components/ui/FilterBar"
 import { PaginationControls } from "../../../components/ui/PaginationControls"
 import { DataGrid, DataGridHeader, DataGridRow, DataGridCell } from "../../../components/ui/DataGrid"
 import { Badge } from "../../../components/ui/Badge"

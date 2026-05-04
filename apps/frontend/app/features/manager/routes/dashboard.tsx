@@ -1,4 +1,4 @@
-import { ManagerMetricsGrid, QuickApproveList } from "../components/Dashboard";
+﻿import { ManagerMetricsGrid, QuickApproveList } from "../components/Dashboard";
 
 export default function ManagerDashboardRoute() {
   return (

@@ -1,4 +1,4 @@
-import * as React from "react"
+﻿import * as React from "react"
 import { useParams, Link, useNavigate } from "react-router"
 import { Badge } from "../../../components/ui/Badge"
 import { Button } from "../../../components/ui/Button"
@@ -63,7 +63,7 @@ export default function ManagerApprovalDetailRoute() {
             {mockExpense.title}
           </h1>
           <p className="text-sm text-foreground-muted">
-            Submitted by <strong className="text-foreground">{mockExpense.employee}</strong> • {mockExpense.department}
+            Submitted by <strong className="text-foreground">{mockExpense.employee}</strong> â€¢ {mockExpense.department}
           </p>
         </div>
         <div className="flex flex-col md:items-end gap-2">

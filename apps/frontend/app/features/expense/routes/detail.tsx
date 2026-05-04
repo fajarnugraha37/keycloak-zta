@@ -1,4 +1,4 @@
-import { useParams, Link } from "react-router"
+﻿import { useParams, Link } from "react-router"
 import { Badge } from "../../../components/ui/Badge"
 import { Button } from "../../../components/ui/Button"
 import { WorkflowTimeline } from "../components/WorkflowTimeline"
@@ -39,7 +39,7 @@ export default function ExpenseDetailRoute() {
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground mb-2">
                   {mockExpense.title}
                 </h1>
-                <p className="text-sm font-mono text-foreground-muted">{mockExpense.id} • {mockExpense.department}</p>
+                <p className="text-sm font-mono text-foreground-muted">{mockExpense.id} â€¢ {mockExpense.department}</p>
               </div>
               <Badge variant="warning">Clarification Requested</Badge>
             </div>
@@ -67,7 +67,7 @@ export default function ExpenseDetailRoute() {
                 <div key={item.id} className="py-4 flex justify-between">
                   <div>
                     <p className="font-medium text-foreground text-sm">{item.description}</p>
-                    <p className="text-xs text-foreground-muted mt-1">{item.date} • {item.category}</p>
+                    <p className="text-xs text-foreground-muted mt-1">{item.date} â€¢ {item.category}</p>
                   </div>
                   <div className="text-right font-medium">
                     {item.amount}

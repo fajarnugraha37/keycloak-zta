@@ -1,4 +1,4 @@
-import { FinanceMetricsGrid, FinanceDashboardContent } from "../components/Dashboard";
+﻿import { FinanceMetricsGrid, FinanceDashboardContent } from "../components/Dashboard";
 
 export default function FinanceDashboardRoute() {
   return (

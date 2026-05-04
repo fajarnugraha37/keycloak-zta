@@ -1,4 +1,4 @@
-import { DashboardMetricsGrid, RecentActivityList } from "../components/Dashboard";
+﻿import { DashboardMetricsGrid, RecentActivityList } from "../components/Dashboard";
 
 export default function EmployeeDashboardRoute() {
   // In a real app, we would wrap this in a React.Suspense and fetch data using a React Query hook here.

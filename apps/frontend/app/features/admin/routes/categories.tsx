@@ -5,6 +5,7 @@ import { Badge } from "../../../components/ui/Badge"
 import { Button } from "../../../components/ui/Button"
 import { MasterDataForm } from "../components/MasterDataForm"
 import { Plus, Edit2 } from "lucide-react"
+import { logger } from "../../../lib/logger"
 
 const mockCategories = [
   { id: "cat-meal", name: "Meals & Entertainment", softLimit: "500", limitCurrency: "USD", isActive: true },
@@ -18,7 +19,7 @@ export default function CategoriesRoute() {
 
   const handleSubmit = (data: any) => {
     // React Query Mutation logic here
-    console.log("Submitting", data)
+    logger.info("Submitting category", data)
     setSelectedItem(null)
     setIsCreating(false)
   }

@@ -1,6 +1,8 @@
+import * as React from "react";
 import { Outlet, Navigate, useLocation, NavLink } from "react-router";
 import { useGlobalStore } from "../../stores/useGlobalStore";
 import { Button } from "../ui/Button";
+import { SkeletonLoader } from "../ui/SkeletonLoader";
 import { LogOut, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../../lib/utils";
@@ -124,9 +126,24 @@ export default function AppShell() {
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
-        {/* Global Error Boundaries and Suspense catchers will wrap this Outlet */}
         <div className="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full">
+          <React.Suspense 
+            fallback={
+              <div className="flex flex-col gap-6 animate-in fade-in w-full">
+                <SkeletonLoader className="h-10 w-48 mb-2" />
+                <SkeletonLoader className="h-4 w-96 mb-6" />
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                  <SkeletonLoader className="h-32" />
+                  <SkeletonLoader className="h-32" />
+                  <SkeletonLoader className="h-32" />
+                  <SkeletonLoader className="h-32" />
+                </div>
+                <SkeletonLoader className="h-[400px] w-full mt-4" />
+              </div>
+            }
+          >
             <Outlet />
+          </React.Suspense>
         </div>
       </main>
 

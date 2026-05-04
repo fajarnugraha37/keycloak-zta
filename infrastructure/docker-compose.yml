@@ -137,6 +137,7 @@ services:
       COOKIE_DOMAIN: kc-zta.local
       COOKIE_SECURE: "true"
       ENCRYPT_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      REDIS_URL: "redis://valkey:6379/0"
       LOG_LEVEL: info
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_CONSUMER_GROUP_ID: bff

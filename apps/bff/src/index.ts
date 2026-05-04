@@ -2,6 +2,8 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { config } from "./config";
 import { logger } from "./lib/logger";
+import { decodeJwt } from "jose";
+import Redis from "ioredis";
 import {
   KeycloakClient,
   KeycloakError,
@@ -26,6 +28,12 @@ import {
 type Variables = {
   trace_id: string;
 };
+
+// ---------------------------------------------------------------------------
+// Valkey (Redis) Client
+// ---------------------------------------------------------------------------
+const redis = new Redis(config.REDIS_URL);
+redis.on("error", (err) => logger.error({ err }, "Redis connection error"));
 
 // ---------------------------------------------------------------------------
 // Cookie helpers
@@ -239,6 +247,58 @@ app.post("/auth/refresh", async (c) => {
       logger.error({ trace_id: traceId, err }, "auth/refresh: unexpected error");
     }
     return unauthorizedError(c, "Refresh token expired or revoked — please log in again");
+  }
+});
+
+// GET /auth/me — Return current user claims
+app.get("/auth/me", async (c) => {
+  const token = getCookie(c, ACCESS_TOKEN_COOKIE);
+  if (!token) {
+    return unauthorizedError(c, "No active session");
+  }
+  
+  try {
+    // 1. Decode locally just to get the 'sub' for the cache key
+    const claims = decodeJwt(token);
+    const sub = claims.sub;
+    
+    if (!sub) throw new Error("Invalid token: missing sub");
+    
+    const cacheKey = `kc-zta:userinfo:${sub}`;
+    
+    // 2. Check Valkey (Redis) cache
+    const cachedData = await redis.get(cacheKey);
+    if (cachedData) {
+      logger.info({ trace_id: c.get("trace_id"), sub }, "auth/me: Cache HIT from Valkey");
+      return ok(c, JSON.parse(cachedData));
+    }
+    
+    logger.info({ trace_id: c.get("trace_id"), sub }, "auth/me: Cache MISS, fetching from Keycloak userinfo");
+    
+    // 3. Fetch from Keycloak UserInfo endpoint
+    const userInfo: any = await kc.userinfo(token);
+    
+    // Transform Keycloak claims to UserSession structure
+    // We try to grab roles from realm_access if available, or fallback to the local JWT claims
+    // if the userinfo endpoint isn't mapped to return roles.
+    const realmAccess = userInfo.realm_access || claims.realm_access;
+    const roles = (realmAccess as any)?.roles || [];
+    
+    const user = {
+      sub: userInfo.sub,
+      email: userInfo.email,
+      full_name: userInfo.name || userInfo.preferred_username,
+      department_id: userInfo.department_id || claims.department_id || "dept-sales",
+      roles: roles.map((r: string) => r.toUpperCase()), 
+    };
+
+    // 4. Cache the result in Valkey for 5 minutes (300 seconds)
+    await redis.setex(cacheKey, 300, JSON.stringify(user));
+
+    return ok(c, user);
+  } catch (err) {
+    logger.error({ trace_id: c.get("trace_id"), err }, "auth/me: error fetching user info");
+    return unauthorizedError(c, "Invalid session token or upstream error");
   }
 });
 

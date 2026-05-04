@@ -21,6 +21,7 @@ const envSchema = z.object({
     .string()
     .min(32)
     .default("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+  REDIS_URL: z.string().url().default("redis://valkey:6379/0"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("production"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
@@ -40,6 +41,7 @@ function validateEnv(): Config {
     COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
     COOKIE_SECURE: process.env.COOKIE_SECURE,
     ENCRYPT_KEY: process.env.ENCRYPT_KEY,
+    REDIS_URL: process.env.REDIS_URL,
     NODE_ENV: process.env.NODE_ENV,
     LOG_LEVEL: process.env.LOG_LEVEL,
   };

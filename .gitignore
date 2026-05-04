@@ -37,7 +37,4 @@ target/
 services/webhook-ingestor/go.sum
 services/webhook-ingestor/webhook-ingestor
 
-# Bun
-bun.lock
-
 tmp.md

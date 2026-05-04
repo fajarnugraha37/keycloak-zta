@@ -115,7 +115,7 @@ export default function AppShell() {
           </div>
           <Button variant="ghost" size="icon" className="shrink-0" onClick={() => {
             // Trigger BFF Logout
-            window.location.href = "http://localhost:3000/auth/logout";
+            window.location.href = "/auth/logout";
           }}>
             <LogOut size={16} />
           </Button>

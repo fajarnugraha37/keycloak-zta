@@ -11,7 +11,7 @@ export default function LoginRoute() {
     // Simulate BFF redirect logic
     // In a real ZTA app, the BFF handles Keycloak integration.
     // We redirect the browser to the BFF's endpoint:
-    window.location.href = "http://localhost:3000/auth/login"; // Adjust port based on BFF config
+    window.location.href = "/auth/login"; // Adjust port based on BFF config
   }, []);
 
   return (

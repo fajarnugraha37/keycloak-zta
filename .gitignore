@@ -1,4 +1,5 @@
 .locals/
+.issues/
 node_modules/
 dist/
 build/

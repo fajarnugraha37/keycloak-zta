@@ -6,17 +6,18 @@ import (
 )
 
 type Config struct {
-	HTTPPort        string
-	DBHost          string
-	DBPort          string
-	DBName          string
-	DBUser          string
-	DBPassword      string
-	DBSchema        string
-	ValkeyAddr      string
-	RateLimitMax    int
-	RateLimitWindow time.Duration
-	ProviderSecrets map[string]string
+	HTTPPort             string
+	DBHost               string
+	DBPort               string
+	DBName               string
+	DBUser               string
+	DBPassword           string
+	DBSchema             string
+	ValkeyAddr           string
+	RateLimitMax         int
+	RateLimitWindow      time.Duration
+	KafkaConsumerGroupID string
+	ProviderSecrets      map[string]string
 }
 
 func Load() Config {
@@ -39,8 +40,9 @@ func Load() Config {
 		DBUser:          envOrDefault("DB_USER", "zta_user"),
 		DBPassword:      envOrDefault("DB_PASSWORD", "zta_pass"),
 		DBSchema:        envOrDefault("DB_SCHEMA", "webhook_schema"),
-		ValkeyAddr:      envOrDefault("VALKEY_ADDR", "valkey:6379"),
-		RateLimitMax:    100,
+		ValkeyAddr:           envOrDefault("VALKEY_ADDR", "valkey:6379"),
+		KafkaConsumerGroupID: envOrDefault("KAFKA_CONSUMER_GROUP_ID", "webhook-ingestor"),
+		RateLimitMax:         100,
 		RateLimitWindow: time.Minute,
 		ProviderSecrets: secrets,
 	}

@@ -41,7 +41,7 @@ func main() {
 	defer dbPool.Close()
 
 	// Run migrations via golang-migrate (framework, not DIY)
-	migrator := repository.NewMigrator(dbPool, cfg.DBName, cfg.DBSchema)
+	migrator := repository.NewMigrator(dbURL, cfg.DBName, cfg.DBSchema)
 	if err := migrator.Run(context.Background()); err != nil {
 		slog.Error("migration failed", "error", err)
 		os.Exit(1)

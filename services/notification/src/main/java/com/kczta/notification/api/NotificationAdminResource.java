@@ -17,7 +17,6 @@ import java.util.*;
 @Path("/api/v1/admin/notifications")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-@Authenticated
 @RolesAllowed({"SYSTEM_ADMIN", "FINANCE_ADMIN"})
 public class NotificationAdminResource {
 

@@ -37,6 +37,29 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button"
     
+    if (asChild && React.isValidElement(props.children)) {
+      return (
+        <Comp
+          className={cn(buttonVariants({ variant, size, className }))}
+          ref={ref}
+          {...props}
+        >
+          {React.cloneElement(
+            props.children as React.ReactElement<any>,
+            undefined,
+            <>
+              {variant === 'primary' && (
+                <span className="absolute inset-0 z-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite] pointer-events-none" />
+              )}
+              <span className="relative z-10 flex items-center justify-center gap-2 w-full h-full">
+                {(props.children as React.ReactElement<any>).props.children}
+              </span>
+            </>
+          )}
+        </Comp>
+      )
+    }
+
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}

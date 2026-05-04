@@ -3,6 +3,10 @@ import { z } from "zod";
 const envSchema = z.object({
   BFF_HOST: z.string().default("0.0.0.0"),
   BFF_PORT: z.coerce.number().int().default(3001),
+  FRONTEND_URL: z
+    .string()
+    .default("https://kc-zta.local")
+    .transform((s) => s.split(",").map((u) => u.trim())),
   KEYCLOAK_REALM_URL: z.string().url().default("http://keycloak:8080/realms/kc-zta"),
   KEYCLOAK_CLIENT_ID: z.string().min(1).default("bff-client"),
   KEYCLOAK_CLIENT_SECRET: z.string().min(1).default("bff-client-secret"),
@@ -26,6 +30,7 @@ function validateEnv(): Config {
   const raw = {
     BFF_HOST: process.env.BFF_HOST,
     BFF_PORT: process.env.BFF_PORT,
+    FRONTEND_URL: process.env.FRONTEND_URL,
     KEYCLOAK_REALM_URL: process.env.KEYCLOAK_REALM_URL,
     KEYCLOAK_CLIENT_ID: process.env.KEYCLOAK_CLIENT_ID,
     KEYCLOAK_CLIENT_SECRET: process.env.KEYCLOAK_CLIENT_SECRET,

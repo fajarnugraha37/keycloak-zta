@@ -97,7 +97,7 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-app.use("*", cors({ origin: "*", credentials: true }));
+app.use("*", cors({ origin: config.FRONTEND_URL, credentials: true }));
 
 // ---------------------------------------------------------------------------
 // Routes

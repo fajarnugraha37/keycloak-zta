@@ -128,6 +128,7 @@ services:
       NODE_ENV: production
       BFF_HOST: 0.0.0.0
       BFF_PORT: 3001
+      FRONTEND_URL: "https://kc-zta.local,http://localhost:3000"
       KEYCLOAK_REALM_URL: http://keycloak:8080/realms/kc-zta
       KEYCLOAK_CLIENT_ID: bff-client
       KEYCLOAK_CLIENT_SECRET: bff-client-secret

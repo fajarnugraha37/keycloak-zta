@@ -895,3 +895,34 @@ Full frontend with Atomic Design, Feature-Sliced, CSRF, Route Guards, Error Boun
 ○ (Static) prerendered as static content
 ƒ (Dynamic) server-rendered on demand
 ```
+
+---
+
+## 2026-05-03 — Phase 6: Codebase Remediation
+
+### Findings: BFF Service
+
+**Date:** Sunday, 3 May 2026
+**Target:** `apps/bff/src/**/*.ts`
+**Reference Documentation:** `.context/*.md`, `GEMINI.md`
+
+#### Overview
+An architectural and code-level audit was conducted on the Backend-for-Frontend (BFF) Service. The service is written in TypeScript using the Bun runtime and Hono framework. The BFF plays a critical role in the Zero Trust Architecture by handling the OIDC authorization code flow, maintaining secure HttpOnly cookies, and managing CSRF tokens. While the security mechanisms are fundamentally sound, there is a critical misconfiguration in CORS that will break browser integrations, and a deviation from the mandated logging standards.
+
+#### 🔴 1. Critical Functionality Bug: Invalid CORS Configuration
+*   **Location:** `apps/bff/src/index.ts` (Line 72: `app.use("*", cors({ origin: "*", credentials: true }));`)
+*   **Description:** The application configures Cross-Origin Resource Sharing (CORS) with the wildcard origin (`"*"`) while simultaneously enabling credentials (`credentials: true`).
+*   **Violation/Deviation:** According to the W3C Fetch specification and modern browser security standards, browsers will immediately reject any preflight or actual request that responds with `Access-Control-Allow-Origin: *` if the `Access-Control-Allow-Credentials` flag is `true`. 
+*   **Impact:** Because the BFF relies on cookies for authentication, the Next.js frontend will fail to make cross-origin requests to the BFF (such as `/auth/refresh` or `/auth/logout`) if they are hosted on different subdomains or ports. The browser will block the requests.
+*   **Remediation:** The `origin` parameter must be explicitly configured to the trusted frontend domain (e.g., `config.FRONTEND_URL` or an array of allowed origins), or use a dynamic function that validates the `Origin` header against an allowlist.
+
+#### 🟡 2. Architectural Deviation: Missing Audit Logging for Security Rejections
+*   **Location:** `apps/bff/src/lib/errors.ts` (`csrfError` and `unauthorizedError` functions) and `apps/bff/src/index.ts` (`requireCsrf` function).
+*   **Description:** When a request is rejected due to a missing/mismatched CSRF token or a missing session token, the BFF correctly generates a 403 or 401 RFC 7807 response. However, it does so silently without emitting any logs.
+*   **Violation/Deviation:** `CODE_CONVENTION.md` (Section 4.2) explicitly mandates: "All authentication failures, CSRF rejections, and Keycloak communication errors MUST be explicitly logged at the BFF layer."
+*   **Impact:** Security Operations (SecOps) and observability tools will be blind to active CSRF attacks or anomalous authentication failures, making it difficult to detect malicious activity or debug session drop-offs.
+*   **Remediation:** Integrate `logger.warn` or `logger.error` directly into `csrfError` and `unauthorizedError` in `lib/errors.ts`, ensuring that the `trace_id` is included in the structured JSON log to correlate the rejection with the gateway's request ID.
+
+### Action: BFF Service Fixes
+- **Invalid CORS Configuration:** Added `FRONTEND_URL` to `apps/bff/src/config.ts` environment validation and applied it to `cors()` options instead of the wildcard `"*"` origin. This fixes browser rejection when `credentials: true` is enabled. Updated the validation to parse comma-separated strings into an array to support multiple frontend origins. Updated `docker-compose.yml` to reflect this capability.
+- **Missing Audit Logging:** In `apps/bff/src/lib/errors.ts`, added explicit `logger.warn` calls with correlation IDs (`trace_id`) to both `unauthorizedError` and `csrfError`. This ensures that all security-related failures (e.g. CSRF token mismatches) are observable to SecOps as required by ZTA guidelines.

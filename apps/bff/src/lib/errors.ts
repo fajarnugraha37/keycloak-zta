@@ -37,6 +37,7 @@ export function validationError(
 }
 
 export function unauthorizedError(c: Context, detail: string): Response {
+  logger.warn({ trace_id: traceId(c) }, `Unauthorized: ${detail}`);
   return problem(c, {
     type: `${ERROR_TYPE_BASE}/unauthorized`,
     title: "Unauthorized",

@@ -3,8 +3,9 @@ import { Outlet, Navigate, useLocation, NavLink } from "react-router";
 import { useGlobalStore } from "../../stores/useGlobalStore";
 import { Button } from "../ui/Button";
 import { SkeletonLoader } from "../ui/SkeletonLoader";
+import { Spinner } from "../ui/Spinner";
 import { LogOut, Menu, X } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { cn } from "../../lib/utils";
 
 interface NavItem {
@@ -13,9 +14,44 @@ interface NavItem {
 }
 
 export default function AppShell() {
-  const { user } = useGlobalStore();
+  const { user, setUser } = useGlobalStore();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(user === null);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!user) {
+      // Check if session exists in BFF via HttpOnly cookies
+      fetch("/auth/me")
+        .then(async (res) => {
+          if (res.ok) {
+             const data = await res.json();
+             if (isMounted) {
+                setUser(data.data || data); // handle API envelope if any
+                setIsInitializing(false);
+             }
+          } else {
+             throw new Error("No active session");
+          }
+        })
+        .catch(() => {
+          if (isMounted) setIsInitializing(false);
+        });
+    }
+    return () => { isMounted = false; };
+  }, [user, setUser]);
+
+  if (isInitializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background-base">
+        <div className="flex flex-col items-center gap-4">
+           <Spinner size="lg" />
+           <p className="text-foreground-muted text-sm animate-pulse">Establishing secure session...</p>
+        </div>
+      </div>
+    );
+  }
 
   // ZTA Block: Unauthenticated users cannot render the AppShell
   if (!user) {

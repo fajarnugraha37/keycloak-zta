@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
@@ -31,24 +32,32 @@ interface GlobalState {
  * Exclusively for app-wide UI state and global session metadata.
  * Do NOT store Server State (React Query) here.
  */
-export const useGlobalStore = create<GlobalState>((set) => ({
-  toasts: [],
-  addToast: (toast) => {
-    const id = crypto.randomUUID();
-    set((state) => ({
-      toasts: [...state.toasts, { ...toast, id }]
-    }));
-    // Auto remove after 5 seconds
-    setTimeout(() => {
-      set((state) => ({
+export const useGlobalStore = create<GlobalState>()(
+  persist(
+    (set) => ({
+      toasts: [],
+      addToast: (toast) => {
+        const id = crypto.randomUUID();
+        set((state) => ({
+          toasts: [...state.toasts, { ...toast, id }]
+        }));
+        // Auto remove after 5 seconds
+        setTimeout(() => {
+          set((state) => ({
+            toasts: state.toasts.filter(t => t.id !== id)
+          }));
+        }, 5000);
+      },
+      removeToast: (id) => set((state) => ({
         toasts: state.toasts.filter(t => t.id !== id)
-      }));
-    }, 5000);
-  },
-  removeToast: (id) => set((state) => ({
-    toasts: state.toasts.filter(t => t.id !== id)
-  })),
-  
-  user: null,
-  setUser: (user) => set({ user })
-}));
+      })),
+      
+      user: null,
+      setUser: (user) => set({ user })
+    }),
+    {
+      name: 'kczta-session',
+      partialize: (state) => ({ user: state.user }), // Only persist the user object
+    }
+  )
+);

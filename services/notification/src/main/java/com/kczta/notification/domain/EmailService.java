@@ -4,14 +4,15 @@ import com.kczta.notification.infrastructure.*;
 import io.quarkus.mailer.Mail;
 import io.quarkus.mailer.Mailer;
 import io.quarkus.qute.Engine;
+import io.quarkus.qute.Template;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
 
-import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @ApplicationScoped
 public class EmailService {
@@ -22,6 +23,15 @@ public class EmailService {
     @Inject NotificationTemplateRepository templateRepo;
     @Inject NotificationLogRepository logRepo;
 
+    private final Map<String, Template> subjectCache = new ConcurrentHashMap<>();
+    private final Map<String, Template> bodyCache = new ConcurrentHashMap<>();
+
+    public void clearCache(String templateCode) {
+        subjectCache.remove(templateCode);
+        bodyCache.remove(templateCode);
+        LOG.infof("Cleared template cache for: %s", templateCode);
+    }
+
     @Transactional
     public void send(String templateCode, String recipientEmail, UUID recipientUserId, Map<String, Object> data) {
         var template = templateRepo.findActiveByCode(templateCode);
@@ -31,9 +41,15 @@ public class EmailService {
         }
 
         try {
-            var subject = qute.parse(template.subjectTemplate).data(data).render();
-            var body = qute.parse(template.bodyHtmlTemplate).data(data).render();
+            var subjectTpl = subjectCache.computeIfAbsent(templateCode, k -> qute.parse(template.subjectTemplate));
+            var bodyTpl = bodyCache.computeIfAbsent(templateCode, k -> qute.parse(template.bodyHtmlTemplate));
 
+            var subject = subjectTpl.data(data).render();
+            var body = bodyTpl.data(data).render();
+
+            // Note: Sending email inside @Transactional introduces a risk of duplicate emails 
+            // if the DB commit fails after the SMTP message is successfully dispatched. 
+            // This is an accepted "at-least-once" delivery trade-off without utilizing 2PC.
             mailer.send(Mail.withHtml(recipientEmail, subject, body));
 
             var log = new NotificationLog();

@@ -926,3 +926,9 @@ An architectural and code-level audit was conducted on the Backend-for-Frontend 
 ### Action: BFF Service Fixes
 - **Invalid CORS Configuration:** Added `FRONTEND_URL` to `apps/bff/src/config.ts` environment validation and applied it to `cors()` options instead of the wildcard `"*"` origin. This fixes browser rejection when `credentials: true` is enabled. Updated the validation to parse comma-separated strings into an array to support multiple frontend origins. Updated `docker-compose.yml` to reflect this capability.
 - **Missing Audit Logging:** In `apps/bff/src/lib/errors.ts`, added explicit `logger.warn` calls with correlation IDs (`trace_id`) to both `unauthorizedError` and `csrfError`. This ensures that all security-related failures (e.g. CSRF token mismatches) are observable to SecOps as required by ZTA guidelines.
+
+### Action: Notification Service Fixes
+- **Missing Authorization:** Added `@Authenticated` and `@RolesAllowed({"SYSTEM_ADMIN", "FINANCE_ADMIN"})` to `NotificationAdminResource.java` to enforce Keycloak RBAC on admin endpoints.
+- **Incorrect Template Mapping:** Fixed `KafkaEventHandlers.java` so `ExpensePARTIALLY_APPROVED` maps correctly to `EXPENSE_APPROVED` instead of `EXPENSE_PAID`.
+- **Template Compilation Overhead:** Implemented a `ConcurrentHashMap` in `EmailService.java` to cache compiled Qute templates, avoiding CPU-intensive parsing on every email dispatch. Added a `clearCache` method called during template updates.
+- **Documented At-Least-Once Delivery:** Added code comments acknowledging the architectural trade-off of calling `mailer.send()` within the JPA `@Transactional` boundary without 2PC.

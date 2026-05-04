@@ -1,8 +1,11 @@
 package com.kczta.notification.api;
 
+import com.kczta.notification.domain.EmailService;
 import com.kczta.notification.domain.NotificationTemplate;
 import com.kczta.notification.infrastructure.*;
+import io.quarkus.security.Authenticated;
 import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
@@ -14,11 +17,14 @@ import java.util.*;
 @Path("/api/v1/admin/notifications")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+@Authenticated
+@RolesAllowed({"SYSTEM_ADMIN", "FINANCE_ADMIN"})
 public class NotificationAdminResource {
 
     @Inject NotificationTemplateRepository templateRepo;
     @Inject NotificationLogRepository logRepo;
     @Inject SecurityIdentity identity;
+    @Inject EmailService emailService;
 
     // =========================================================================
     // Templates
@@ -39,6 +45,7 @@ public class NotificationAdminResource {
         existing.bodyHtmlTemplate = updated.bodyHtmlTemplate;
         existing.isActive = updated.isActive;
         templateRepo.persist(existing);
+        emailService.clearCache(code);
         return Response.ok(new SuccessEnvelope<>(existing, null)).build();
     }
 

@@ -46,13 +46,13 @@ public class KafkaEventHandlers {
                 case "ExpenseSubmitted" ->
                     emailService.send("EXPENSE_SUBMITTED", submitterEmail, submitterId,
                             Map.of("reportId", payload.get("id"), "amount", payload.getOrDefault("amount", "0")));
-                case "ExpenseAPPROVED" ->
+                case "ExpenseAPPROVED", "ExpensePARTIALLY_APPROVED" ->
                     emailService.send("EXPENSE_APPROVED", submitterEmail, submitterId,
                             Map.of("reportId", payload.get("id"), "amount", payload.getOrDefault("amount", "0")));
                 case "ExpenseREJECTED" ->
                     emailService.send("EXPENSE_REJECTED", submitterEmail, submitterId,
                             Map.of("reportId", payload.get("id")));
-                case "ExpensePAID", "ExpensePARTIALLY_APPROVED" ->
+                case "ExpensePAID" ->
                     emailService.send("EXPENSE_PAID", submitterEmail, submitterId,
                             Map.of("reportId", payload.get("id"), "amount", payload.getOrDefault("amount", "0")));
                 case "ClarificationRequested" ->

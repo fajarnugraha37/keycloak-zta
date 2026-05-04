@@ -57,13 +57,28 @@ func (h *Handler) ReplayWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.outbox.Publish(r.Context(), id, "WebhookReplayed", provider, true); err != nil {
+	tx, err := h.repo.BeginTx(r.Context())
+	if err != nil {
+		slog.Error("failed to begin transaction", "trace_id", traceID, "error", err)
+		shared.WriteError(w, r, 500, "Internal Error", "")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	if err := h.outbox.PublishTx(r.Context(), tx, id, "WebhookReplayed", provider, true); err != nil {
 		slog.Error("replay failed", "trace_id", traceID, "id", id, "error", err)
 		shared.WriteError(w, r, 500, "Internal Error", "")
 		return
 	}
 
-	h.repo.UpdateStatus(r.Context(), id, domain.StatusProcessedToKFK, nil)
+	h.repo.UpdateStatusTx(r.Context(), tx, id, domain.StatusProcessedToKFK, nil)
+
+	if err := tx.Commit(r.Context()); err != nil {
+		slog.Error("failed to commit transaction", "trace_id", traceID, "error", err)
+		shared.WriteError(w, r, 500, "Internal Error", "")
+		return
+	}
+
 	slog.Info("webhook replayed", "trace_id", traceID, "id", id, "provider", provider)
 	shared.WriteJSON(w, 200, map[string]string{"status": "replayed", "id": id})
 }

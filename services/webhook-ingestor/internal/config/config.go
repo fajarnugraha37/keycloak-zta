@@ -17,6 +17,7 @@ type Config struct {
 	RateLimitMax         int
 	RateLimitWindow      time.Duration
 	KafkaConsumerGroupID string
+	JWKSUrl              string
 	ProviderSecrets      map[string]string
 }
 
@@ -42,6 +43,7 @@ func Load() Config {
 		DBSchema:        envOrDefault("DB_SCHEMA", "webhook_schema"),
 		ValkeyAddr:           envOrDefault("VALKEY_ADDR", "valkey:6379"),
 		KafkaConsumerGroupID: envOrDefault("KAFKA_CONSUMER_GROUP_ID", "webhook-ingestor"),
+		JWKSUrl:              envOrDefault("JWKS_URL", "http://keycloak:8080/realms/kc-zta/protocol/openid-connect/certs"),
 		RateLimitMax:         100,
 		RateLimitWindow: time.Minute,
 		ProviderSecrets: secrets,

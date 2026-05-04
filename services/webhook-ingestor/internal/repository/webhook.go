@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kc-zta/webhook-ingestor/internal/domain"
 )
@@ -12,6 +13,10 @@ import (
 type WebhookRepo struct{ db *pgxpool.Pool }
 
 func NewWebhookRepo(db *pgxpool.Pool) *WebhookRepo { return &WebhookRepo{db: db} }
+
+func (r *WebhookRepo) BeginTx(ctx context.Context) (pgx.Tx, error) {
+	return r.db.Begin(ctx)
+}
 
 func (r *WebhookRepo) Insert(ctx context.Context, id, provider string, status domain.Lifecycle,
 	payload []byte, signature string) error {
@@ -31,6 +36,19 @@ func (r *WebhookRepo) UpdateStatus(ctx context.Context, id string, status domain
 			string(status), *errDetail, now, id)
 	} else {
 		r.db.Exec(ctx,
+			`UPDATE webhook_schema.webhook_event_log SET status=$1, processed_at=$2 WHERE id=$3`,
+			string(status), now, id)
+	}
+}
+
+func (r *WebhookRepo) UpdateStatusTx(ctx context.Context, tx pgx.Tx, id string, status domain.Lifecycle, errDetail *string) {
+	now := time.Now()
+	if errDetail != nil {
+		tx.Exec(ctx,
+			`UPDATE webhook_schema.webhook_event_log SET status=$1, error_details=$2, processed_at=$3 WHERE id=$4`,
+			string(status), *errDetail, now, id)
+	} else {
+		tx.Exec(ctx,
 			`UPDATE webhook_schema.webhook_event_log SET status=$1, processed_at=$2 WHERE id=$3`,
 			string(status), now, id)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,6 +21,20 @@ func (p *Publisher) Publish(ctx context.Context, aggregateID, eventType, provide
 		"replay":   replay,
 	})
 	_, err := p.db.Exec(ctx,
+		`INSERT INTO webhook_schema.outbox_events
+		 (aggregate_type, aggregate_id, event_type, payload)
+		 VALUES ('Webhook', $1, $2, $3)`,
+		aggregateID, eventType, string(payload))
+	return err
+}
+
+func (p *Publisher) PublishTx(ctx context.Context, tx pgx.Tx, aggregateID, eventType, provider string, replay bool) error {
+	payload, _ := json.Marshal(map[string]interface{}{
+		"eventId":  aggregateID,
+		"provider": provider,
+		"replay":   replay,
+	})
+	_, err := tx.Exec(ctx,
 		`INSERT INTO webhook_schema.outbox_events
 		 (aggregate_type, aggregate_id, event_type, payload)
 		 VALUES ('Webhook', $1, $2, $3)`,

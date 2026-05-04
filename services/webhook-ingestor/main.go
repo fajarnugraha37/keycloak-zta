@@ -16,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/kc-zta/webhook-ingestor/internal/admin"
+	"github.com/kc-zta/webhook-ingestor/internal/auth"
 	"github.com/kc-zta/webhook-ingestor/internal/config"
 	"github.com/kc-zta/webhook-ingestor/internal/health"
 	"github.com/kc-zta/webhook-ingestor/internal/hmac"
@@ -63,6 +64,12 @@ func main() {
 	webhookH := webhook.NewHandler(webhookRepo, outboxPublisher, hmacValidator, rateLimiter)
 	adminH := admin.NewHandler(webhookRepo, outboxPublisher)
 
+	authMw, err := auth.NewMiddleware(cfg.JWKSUrl)
+	if err != nil {
+		slog.Error("failed to initialize auth middleware", "error", err)
+		os.Exit(1)
+	}
+
 	// Router
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -73,8 +80,12 @@ func main() {
 	r.Get("/health", healthH.Liveness)
 	r.Get("/health/ready", healthH.Readiness)
 	r.Post("/webhooks/{provider}", webhookH.Receive)
-	r.Get("/admin/webhooks", adminH.ListWebhooks)
-	r.Post("/admin/webhooks/{id}/replay", adminH.ReplayWebhook)
+
+	r.Group(func(r chi.Router) {
+		r.Use(authMw.RequireRole("SYSTEM_ADMIN"))
+		r.Get("/admin/webhooks", adminH.ListWebhooks)
+		r.Post("/admin/webhooks/{id}/replay", adminH.ReplayWebhook)
+	})
 
 	srv := &http.Server{Addr: ":" + cfg.HTTPPort, Handler: r,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

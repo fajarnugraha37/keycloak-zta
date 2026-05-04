@@ -239,6 +239,7 @@ services:
       KAFKA_CONSUMER_GROUP_ID: webhook-ingestor
       VALKEY_ADDR: valkey:6379
       HTTP_PORT: 8083
+      JWKS_URL: "http://keycloak:8080/realms/kc-zta/protocol/openid-connect/certs"
     ports:
       - "8083:8083"
     networks:

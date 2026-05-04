@@ -31,13 +31,14 @@ func NewHandler(repo *repository.WebhookRepo, outbox *outbox.Publisher,
 func (h *Handler) Receive(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	traceID := middleware.GetReqID(r.Context())
+	clientIP := r.RemoteAddr
 
-	allowed, err := h.limiter.Allow(r.Context(), provider)
+	allowed, err := h.limiter.Allow(r.Context(), provider, clientIP)
 	if err != nil {
 		slog.Error("ratelimit check failed", "trace_id", traceID, "error", err)
 	}
 	if !allowed {
-		slog.Warn("rate limit exceeded", "trace_id", traceID, "provider", provider)
+		slog.Warn("rate limit exceeded", "trace_id", traceID, "provider", provider, "ip", clientIP)
 		shared.WriteError(w, r, 429, "Rate Limit Exceeded", "")
 		return
 	}
@@ -68,14 +69,30 @@ func (h *Handler) Receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.repo.UpdateStatus(r.Context(), eventID, domain.StatusValidated, nil)
+	tx, err := h.repo.BeginTx(r.Context())
+	if err != nil {
+		slog.Error("failed to begin transaction", "trace_id", traceID, "error", err)
+		shared.WriteError(w, r, 500, "Internal Server Error", "")
+		return
+	}
+	defer tx.Rollback(r.Context())
 
-	if err := h.outbox.Publish(r.Context(), eventID, "WebhookValidated", provider, false); err != nil {
+	h.repo.UpdateStatusTx(r.Context(), tx, eventID, domain.StatusValidated, nil)
+
+	if err := h.outbox.PublishTx(r.Context(), tx, eventID, "WebhookValidated", provider, false); err != nil {
 		slog.Error("outbox publish failed", "trace_id", traceID, "error", err)
 		errDetail := "Outbox publish failed"
 		h.repo.UpdateStatus(r.Context(), eventID, domain.StatusError, &errDetail)
-	} else {
-		h.repo.UpdateStatus(r.Context(), eventID, domain.StatusProcessedToKFK, nil)
+		shared.WriteError(w, r, 500, "Internal Server Error", "")
+		return
+	}
+	
+	h.repo.UpdateStatusTx(r.Context(), tx, eventID, domain.StatusProcessedToKFK, nil)
+	
+	if err := tx.Commit(r.Context()); err != nil {
+		slog.Error("failed to commit transaction", "trace_id", traceID, "error", err)
+		shared.WriteError(w, r, 500, "Internal Server Error", "")
+		return
 	}
 
 	slog.Info("webhook processed", "trace_id", traceID, "provider", provider, "status", domain.StatusProcessedToKFK)

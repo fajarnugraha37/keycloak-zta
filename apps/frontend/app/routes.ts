@@ -22,6 +22,9 @@ export default [
 
   // Phase 2: AppShell Protected Layout
   layout("components/layouts/AppShell.tsx", [
+    // Dynamic Role-based Dashboard Dispatcher
+    route("dashboard", "features/auth/routes/dashboard.tsx"),
+
     // Phase 3: Employee Workspace
     ...prefix("employee", [
       route("dashboard", "features/employee/routes/dashboard.tsx"),

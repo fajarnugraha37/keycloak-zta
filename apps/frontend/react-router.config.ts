@@ -14,6 +14,7 @@ export default {
       "500",
       "502",
       "504",
+      "dashboard",
       "employee/dashboard",
       "employee/expenses",
       // "employee/expenses/:id",

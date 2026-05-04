@@ -111,7 +111,7 @@ export const callback = async (c: Context) => {
   setCookie(c, "pkce_verifier", "", { httpOnly: true, maxAge: 0 });
   setCookie(c, "oauth_state", "", { httpOnly: true, maxAge: 0 });
 
-  const redirectUrl = `${config.FRONTEND_URL[0] || "https://kc-zta.local"}/employee/dashboard`;
+  const redirectUrl = `${config.FRONTEND_URL[0] || "https://kc-zta.local"}/dashboard`;
   logger.info({ trace_id: traceId, redirectUrl }, "auth/callback: login successful, redirecting to dashboard");
   
   return c.redirect(redirectUrl, 302);

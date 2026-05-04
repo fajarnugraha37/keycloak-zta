@@ -114,10 +114,12 @@
       "serviceAccountsEnabled": true,
       "authorizationServicesEnabled": true,
       "redirectUris": [
+        "https://kc-zta.local/auth/callback",
         "http://kc-zta.local/auth/callback",
         "http://localhost:3000/auth/callback"
       ],
       "webOrigins": [
+        "https://kc-zta.local",
         "http://kc-zta.local",
         "http://localhost:3000"
       ],

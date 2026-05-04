@@ -43,7 +43,7 @@ function cookieString(opts: CookieOpts): string {
   const parts = [
     `Domain=${config.COOKIE_DOMAIN}`,
     `Path=/`,
-    `SameSite=Strict`,
+    `SameSite=Lax`,
     `Max-Age=${opts.maxAge}`,
   ];
   if (config.COOKIE_SECURE) parts.push("Secure");
@@ -63,7 +63,7 @@ function setCookie(
   value: string,
   opts: CookieOpts,
 ) {
-  c.header("Set-Cookie", `${name}=${value}; ${cookieString(opts)}`);
+  c.res.headers.append("Set-Cookie", `${name}=${value}; ${cookieString(opts)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +123,7 @@ app.get("/auth/login", (c) => {
   const pkce = kc.generatePkceVerifier();
 
   const authUrl =
-    `${config.KEYCLOAK_REALM_URL}/protocol/openid-connect/auth` +
+    `${config.KEYCLOAK_EXTERNAL_URL}/protocol/openid-connect/auth` +
     `?response_type=code` +
     `&client_id=${encodeURIComponent(config.KEYCLOAK_CLIENT_ID)}` +
     `&redirect_uri=${encodeURIComponent(config.REDIRECT_URI)}` +
@@ -181,7 +181,7 @@ app.get("/auth/callback", async (c) => {
   } catch (err) {
     if (err instanceof KeycloakError) {
       logger.error(
-        { trace_id: traceId, keycloak_status: err.status },
+        { trace_id: traceId, err: err },
         "auth/callback: token exchange failed",
       );
     } else {

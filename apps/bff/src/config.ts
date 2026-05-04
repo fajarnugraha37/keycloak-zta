@@ -8,6 +8,7 @@ const envSchema = z.object({
     .default("https://kc-zta.local")
     .transform((s) => s.split(",").map((u) => u.trim())),
   KEYCLOAK_REALM_URL: z.string().url().default("http://keycloak:8080/realms/kc-zta"),
+  KEYCLOAK_EXTERNAL_URL: z.string().url().default("https://keycloak.kc-zta.local/realms/kc-zta"),
   KEYCLOAK_CLIENT_ID: z.string().min(1).default("bff-client"),
   KEYCLOAK_CLIENT_SECRET: z.string().min(1).default("bff-client-secret"),
   REDIRECT_URI: z.string().url().default("https://kc-zta.local/auth/callback"),
@@ -32,6 +33,7 @@ function validateEnv(): Config {
     BFF_PORT: process.env.BFF_PORT,
     FRONTEND_URL: process.env.FRONTEND_URL,
     KEYCLOAK_REALM_URL: process.env.KEYCLOAK_REALM_URL,
+    KEYCLOAK_EXTERNAL_URL: process.env.KEYCLOAK_EXTERNAL_URL,
     KEYCLOAK_CLIENT_ID: process.env.KEYCLOAK_CLIENT_ID,
     KEYCLOAK_CLIENT_SECRET: process.env.KEYCLOAK_CLIENT_SECRET,
     REDIRECT_URI: process.env.REDIRECT_URI,

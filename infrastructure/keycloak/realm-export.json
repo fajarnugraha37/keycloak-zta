@@ -103,6 +103,7 @@
   "clients": [
     {
       "clientId": "bff-client",
+      "clientSecret": "bff-client-secret",
       "name": "BFF Service (Bun + Hono)",
       "description": "Backend-for-Frontend OIDC confidential client",
       "enabled": true,

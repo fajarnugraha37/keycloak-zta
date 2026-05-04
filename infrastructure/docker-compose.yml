@@ -166,7 +166,6 @@ services:
       QUARKUS_HTTP_SSL_PORT: 8443
       QUARKUS_HTTP_SSL_CERTIFICATE_FILES: /certs/expense-service.crt
       QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES: /certs/expense-service.key
-      QUARKUS_HTTP_SSL_CLIENT_AUTH: required
       QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILE: /certs/root_ca.crt
       QUARKUS_LOG_LEVEL: INFO
     volumes:

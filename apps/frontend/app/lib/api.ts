@@ -26,6 +26,29 @@ function getCsrfToken(): string | null {
  * Core API Client.
  * Automatically injects X-CSRF-Token and intercepts 401/403/5xx.
  */
+let isRefreshing = false;
+let refreshPromise: Promise<boolean> | null = null;
+
+async function attemptRefresh(): Promise<boolean> {
+  if (isRefreshing && refreshPromise) return refreshPromise;
+  isRefreshing = true;
+  refreshPromise = (async () => {
+    try {
+      const csrf = getCsrfToken();
+      const headers = new Headers();
+      if (csrf) headers.set('X-CSRF-Token', csrf);
+      const res = await fetch('/auth/refresh', { method: 'POST', headers });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      isRefreshing = false;
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
 export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   
@@ -46,18 +69,32 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
   }
 
   try {
-    const response = await fetch(endpoint, {
+    let response = await fetch(endpoint, {
       ...options,
       headers
     });
 
-    // 401 Unauthorized -> redirect to BFF login
-    if (response.status === 401) {
-      logger.warn('401 Unauthorized, redirecting to BFF logic', { endpoint });
-      if (typeof window !== 'undefined') {
-        window.location.href = '/auth/login';
+    // 401 Unauthorized -> attempt refresh
+    if (response.status === 401 && endpoint !== '/auth/refresh') {
+      logger.warn('401 Unauthorized, attempting token refresh', { endpoint });
+      const refreshed = await attemptRefresh();
+      
+      if (refreshed) {
+        // Re-inject CSRF token in case it was rotated
+        if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+           const newCsrf = getCsrfToken();
+           if (newCsrf) headers.set('X-CSRF-Token', newCsrf);
+        }
+        response = await fetch(endpoint, { ...options, headers });
       }
-      throw new ApiError(401, 'Unauthorized', null);
+
+      if (response.status === 401) {
+        logger.warn('401 Unauthorized after refresh, redirecting to BFF logic', { endpoint });
+        if (typeof window !== 'undefined') {
+          window.location.href = '/auth/login';
+        }
+        throw new ApiError(401, 'Unauthorized', null);
+      }
     }
 
     // 403 Forbidden -> ZTA Block

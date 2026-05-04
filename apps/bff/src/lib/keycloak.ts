@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import { logger } from "./logger";
+import { tryCatch } from "./common";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -22,6 +23,7 @@ export interface UserInfo {
 
 export interface KeycloakClientConfig {
   realmUrl: string;
+  externalUrl?: string;
   clientId: string;
   clientSecret: string;
 }
@@ -51,6 +53,8 @@ export class KeycloakClient {
   private readonly userinfoUrl: string;
   private readonly oidcDiscoveryUrl: string;
   private readonly basicAuth: string;
+  private readonly externalHost?: string;
+  private readonly externalProto?: string;
 
   constructor(private config: KeycloakClientConfig) {
     this.tokenUrl = `${config.realmUrl}/protocol/openid-connect/token`;
@@ -60,6 +64,22 @@ export class KeycloakClient {
     this.basicAuth = Buffer.from(
       `${config.clientId}:${config.clientSecret}`,
     ).toString("base64");
+
+    if (config.externalUrl) {
+      logger.info("[KeycloakClient] externalUrl provided, configuring proxy headers");
+      const url = new URL(config.externalUrl);
+      this.externalHost = url.host;
+      this.externalProto = url.protocol.replace(":", "");
+    }
+  }
+
+  private getProxyHeaders() {
+    const headers: Record<string, string> = {};
+    if (this.externalHost) headers["Host"] = this.externalHost;
+    if (this.externalProto) headers["X-Forwarded-Proto"] = this.externalProto;
+    // We MUST also send X-Forwarded-Port so Keycloak knows it's 443, not 8080.
+    if (this.externalProto === 'https') headers["X-Forwarded-Port"] = "443";
+    return headers;
   }
 
   generatePkceVerifier(): PkcePair {
@@ -87,6 +107,7 @@ export class KeycloakClient {
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Authorization: `Basic ${this.basicAuth}`,
+        ...this.getProxyHeaders(),
       },
       body,
     });
@@ -113,14 +134,19 @@ export class KeycloakClient {
 
     const res = await fetch(this.tokenUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { 
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...this.getProxyHeaders(),
+      },
       body,
     });
 
     if (!res.ok) {
+      const errorText = await res.text();
       throw new KeycloakError(
         `Token refresh failed`,
         res.status,
+        errorText,
       );
     }
     return res.json() as Promise<TokenSet>;
@@ -128,12 +154,17 @@ export class KeycloakClient {
 
   async userinfo(accessToken: string): Promise<UserInfo> {
     const res = await fetch(this.userinfoUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { 
+        Authorization: `Bearer ${accessToken}`,
+        ...this.getProxyHeaders(),
+      },
     });
     if (!res.ok) {
+      const errorText = await res.text();
       throw new KeycloakError(
         `Userinfo failed`,
         res.status,
+        errorText,
       );
     }
     return res.json() as Promise<UserInfo>;
@@ -148,58 +179,27 @@ export class KeycloakClient {
 
     await fetch(this.logoutUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { 
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...this.getProxyHeaders(),
+      },
       body,
     });
   }
 
   async checkHealth(): Promise<boolean> {
-    try {
+    const [err, ok] = await tryCatch(async () => {
       const res = await fetch(this.oidcDiscoveryUrl, {
+        headers: { ...this.getProxyHeaders() },
         signal: AbortSignal.timeout(5000),
       });
       return res.ok;
-    } catch (e) {
-      logger.error({ err: e }, "checkHealth: failed to fetch OIDC discovery document");
+    });
+    if (err) {
+      logger.error({ err }, "checkHealth: failed to fetch OIDC discovery document");
       return false;
     }
+
+    return ok!;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Crypto Utilities
-// ---------------------------------------------------------------------------
-export function generateCsrfToken(): string {
-  return crypto.randomBytes(32).toString("hex");
-}
-
-export function encryptAesGcm(plaintext: string, keyBase64: string): string {
-  const key = Buffer.from(keyBase64, "base64");
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv, {
-    authTagLength: 16,
-  });
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  const combined = Buffer.concat([iv, encrypted, authTag]);
-  return combined.toString("base64url");
-}
-
-export function decryptAesGcm(ciphertext: string, keyBase64: string): string {
-  const key = Buffer.from(keyBase64, "base64");
-  const combined = Buffer.from(ciphertext, "base64url");
-  const iv = combined.subarray(0, 12);
-  const authTag = combined.subarray(combined.length - 16);
-  const encrypted = combined.subarray(12, combined.length - 16);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, {
-    authTagLength: 16,
-  });
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([
-    decipher.update(encrypted),
-    decipher.final(),
-  ]).toString("utf8");
 }

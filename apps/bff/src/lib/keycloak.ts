@@ -1,4 +1,5 @@
 import * as crypto from "node:crypto";
+import { logger } from "./logger";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -158,7 +159,8 @@ export class KeycloakClient {
         signal: AbortSignal.timeout(5000),
       });
       return res.ok;
-    } catch {
+    } catch (e) {
+      logger.error({ err: e }, "checkHealth: failed to fetch OIDC discovery document");
       return false;
     }
   }

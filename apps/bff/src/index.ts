@@ -170,7 +170,8 @@ app.get("/auth/callback", async (c) => {
   let codeVerifier: string;
   try {
     codeVerifier = decryptAesGcm(encryptedVerifier, config.ENCRYPT_KEY);
-  } catch {
+  } catch (e) {
+    logger.error({ trace_id: traceId, err: e }, "auth/callback: failed to decrypt PKCE verifier");
     return oidcError(c, "Invalid PKCE state — session may have expired");
   }
 
@@ -255,8 +256,8 @@ app.post("/auth/logout", async (c) => {
   if (refreshToken) {
     try {
       await kc.logout(refreshToken);
-    } catch {
-      logger.warn({ trace_id: traceId }, "auth/logout: Keycloak logout request failed, clearing cookies anyway");
+    } catch (e) {
+      logger.error({ trace_id: traceId, err: e }, "auth/logout: Keycloak logout request failed");
     }
   }
 

@@ -6,7 +6,7 @@ COPY . .
 RUN bun run build
 
 # Static export served by NGINX — this Dockerfile is for dev only.
-# In production, NGINX mounts the `out/` directory directly.
+# In production, NGINX mounts the `build/client/` directory directly.
 FROM nginx:1.27-alpine
-COPY --from=builder /app/out /usr/share/nginx/html
+COPY --from=builder /app/build/client /usr/share/nginx/html
 EXPOSE 80

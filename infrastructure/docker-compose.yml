@@ -21,7 +21,7 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - pki-certs:/certs:ro
-      - ../apps/frontend/out:/usr/share/nginx/html:ro
+      - ../apps/frontend/build/client:/usr/share/nginx/html:ro
     networks:
       - public_net
       - dmz_net

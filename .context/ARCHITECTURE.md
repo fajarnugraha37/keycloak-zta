@@ -12,7 +12,7 @@ The system is designed as an event-driven, microservices-based application. It f
 *   **Anti-CSRF Protection:** Utilizing the Double Submit Cookie pattern to protect state-mutating requests when using cookie-based authentication.
 *   **Event-Driven Architecture (EDA):** Asynchronous communication between services using Apache Kafka to decouple domains and handle high throughput.
 *   **Transactional Outbox & CDC:** Ensuring data consistency between local databases and message brokers without distributed transactions (2PC).
-*   **Headless Frontend & Atomic Design:** Strict separation of UI rendering (Next.js SSG) and business logic on the client-side.
+*   **Headless Frontend & Atomic Design:** Strict separation of UI rendering (React Router CSR) and business logic on the client-side.
 *   **Domain-Driven Design (DDD):** Services are separated by bounded contexts (Expense, Notification).
 
 ---
@@ -28,7 +28,7 @@ The system is designed as an event-driven, microservices-based application. It f
 
 ### Frontend & BFF
 *   **Runtime:** Bun (TypeScript)
-*   **Frontend UI:** Next.js (Static Site Generation - SSG) served purely by NGINX.
+*   **Frontend UI:** Vite React Router (Client Side Rendering - CSR) served purely by NGINX.
 *   **BFF Service:** Bun + Hono/ElysiaJS (Handles OIDC and Token-Cookie Translation).
 *   **State Management:** Zustand (Global State) + React Query (Server State / Async Ops)
 *   **Styling:** Tailwind CSS (Atomic Design Methodology)
@@ -51,7 +51,7 @@ The system is designed as an event-driven, microservices-based application. It f
 ### 3.1. Authentication, BFF Pattern & Anti-CSRF
 *   Frontend never stores JWTs in LocalStorage. A dedicated Bun BFF service exchanges OAuth codes for tokens with Keycloak.
 *   Tokens are stored in `HttpOnly`, `Secure`, `SameSite=Strict` cookies.
-*   **CSRF Protection:** The BFF also sets a non-HttpOnly `csrf_token` cookie. The Next.js UI reads this and attaches it as an `X-CSRF-Token` header for all state-mutating requests (POST/PUT/DELETE). Kong Gateway (or the BFF) validates that the header matches the cookie before allowing the request to proceed.
+*   **CSRF Protection:** The BFF also sets a non-HttpOnly `csrf_token` cookie. The Vite React Router UI reads this and attaches it as an `X-CSRF-Token` header for all state-mutating requests (POST/PUT/DELETE). Kong Gateway (or the BFF) validates that the header matches the cookie before allowing the request to proceed.
 *   Kong Gateway intercepts requests, extracts the JWT from the cookie, validates the signature via Keycloak's JWKS, and forwards the JWT as a `Bearer` token to upstream microservices.
 
 ### 3.2. Authorization (ABAC & Fine-Grained AuthZ)
@@ -107,4 +107,4 @@ To keep this document concise, the detailed sequence diagrams for the critical t
 Please refer to **[`FLOWS.md`](./FLOWS.md)** for the detailed Mermaid sequence diagrams covering:
 1.  **Authentication & Session Management:** Login, Silent Token Refresh, and Logout flows via the Bun BFF.
 2.  **Fine-Grained Authorization:** How Kong enforces CSRF and JWT signatures, and how the Expense Service evaluates Implicit Ownership vs. Unified ACLs at the database level.
-3.  **Secure File Management:** Proxy Streaming uploads for malware prevention, short-lived Presigned URL Redirects for safe downloads, and secure deletion.
+3.  **Secure File Management:** Proxy Streaming uploads for malware prevention, short-lived Presigned URL Redirects for safe downloads, and secure deletion..

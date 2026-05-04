@@ -10,7 +10,7 @@ For development and portfolio demonstration purposes, the entire infrastructure 
 ```text
 keycloak-zta/
 ├── apps/
-│   ├── frontend/          # Next.js 15 SSG (Bun runtime)
+│   ├── frontend/          # Vite React Router CSR (Bun runtime)
 │   ├── bff/               # Bun + Hono BFF (OIDC, Cookie, CSRF)
 │   └── api-gateway/       # Kong declarative config (kong.yaml)
 ├── services/
@@ -56,7 +56,7 @@ To achieve End-to-End SSL and mTLS between services, we utilize **Smallstep (`st
 ### 3.1. Edge Proxy (NGINX)
 *   **Role:** Public entry point, TLS Termination (using local domain `*.kc-zta.local`), serving static assets, and routing.
 *   **Routing:**
-    *   `/` -> Serves Next.js SSG static files.
+    *   `/` -> Serves Vite CSR static files.
     *   `/auth/*` or `/bff/*` -> Forwards to Bun BFF Service.
     *   `/api/*` -> Forwards to Kong API Gateway.
 
@@ -137,7 +137,7 @@ graph TD
 
     %% Flow Routing
     Client -- "HTTPS" --> Nginx
-    Nginx -- "/" --> NextJS_Static[Static SSG Files]
+    Nginx -- "/" --> Ract Router Static[Static CSR Files]
     Nginx -- "/auth" --> BFF
     BFF -- "OIDC" --> Keycloak
     Nginx -- "/api" --> Kong

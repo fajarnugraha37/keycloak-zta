@@ -1,6 +1,6 @@
 # Application Sitemap & Access Control Matrix
 
-This document defines the Next.js frontend route structure, the purpose of each page, and the Minimum Viable Access (Role/Attribute) required to view them. It follows a **Role-Prefixed Workspace** strategy to cleanly separate daily employee tasks from managerial and administrative duties.
+This document defines the Vite React Router frontend route structure, the purpose of each page, and the Minimum Viable Access (Role/Attribute) required to view them. It follows a **Role-Prefixed Workspace** strategy to cleanly separate daily employee tasks from managerial and administrative duties.
 
 ## 1. Public / Unauthenticated Routes
 
@@ -77,5 +77,5 @@ This workspace is for system administrators or finance admins to manage referenc
 ## UI/UX Security Conventions
 
 1.  **Sidebar Navigation:** The sidebar menu items (Employee, Manager, Finance, Admin) are dynamically rendered based on the claims extracted from the BFF/Keycloak JWT. If a user does not have the `FINANCE` role, the "Finance Workspace" link will not exist in the DOM.
-2.  **Hard Navigation Protection:** If a user manually types `/finance/payouts` into the browser URL and they lack the role, the Next.js `middleware.ts` (or Route Guard) will intercept the request and render the `/404` or `/403` page.
-3.  **Data Fetching Guards:** Even if a user bypasses the UI routing, all React Query fetches will inherently fail with a `403 Forbidden` from the API Gateway or Backend service, triggering an Error Boundary that logs the attempt and shows an error state.
+2.  **Hard Navigation Protection:** If a user manually types `/finance/payouts` into the browser URL and they lack the role, the React Router Guards will intercept the request and render the `/404` or `/403` page.
+3.  **Data Fetching Guards:** Even if a user bypasses the UI routing, all React Query fetches will inherently fail with a `403 Forbidden` from the API Gateway or Backend service, triggering an Error Boundary that logs the attempt and shows an error state.tempt and shows an error state.

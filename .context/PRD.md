@@ -47,7 +47,7 @@ A comprehensive, B2B SaaS Corporate Expense & Reimbursement Platform built on a 
 ## 3. Implementation Decisions
 
 - **Zero Trust Architecture (ZTA):** Enforced at network (mTLS via Smallstep CA) and application layers.
-- **Frontend & BFF:** Next.js (SSG) for the declarative UI using Atomic Design and headless logic (custom hooks). Bun/Hono BFF service handles Keycloak OIDC flows, issuing HttpOnly cookies and implementing Double Submit Cookie CSRF protection.
+- **Frontend & BFF:** Vite React Router (CSR) for the declarative UI using Atomic Design and headless logic (custom hooks). Bun/Hono BFF service handles Keycloak OIDC flows, issuing HttpOnly cookies and implementing Double Submit Cookie CSRF protection.
 - **Gateway:** Kong API Gateway handles JWT signature validation, rate limiting (Valkey), and routing.
 - **Microservices:** Built with Java Quarkus (Expense Core, Notification) for robust domain logic and Go/Rust/Node (Webhook Ingestor) for high-performance edge ingestion.
 - **Data Isolation:** PostgreSQL databases with isolated schemas per service (Database-per-Service pattern). No shared ACL tables; each service maintains its own `acls` synchronized via Kafka if needed.

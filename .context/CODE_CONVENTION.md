@@ -82,7 +82,7 @@ To prevent monolithic files or "God classes", the backend must strictly adhere t
     *   For lightweight tasks: Use **Distributed Locking via Valkey (Redisson/Redlock)**. The job triggers on all nodes, but the first node to acquire the Valkey lock executes the task, while the others skip it.
     *   For complex/heavy tasks: Use a clustered scheduler extension like **Quarkus Quartz**. Quartz uses the PostgreSQL database to track job states and locks, ensuring that a cron job fires exactly once across the entire cluster.
 
-## 3. Frontend Architecture & State Management (Next.js/React)
+## 3. Frontend Architecture & State Management (React Router CSR)
 
 The frontend must be treated as a distributed system node that operates over an unreliable network.
 
@@ -138,7 +138,7 @@ To ensure the system is debuggable in a distributed architecture, strict logging
     *   `DEBUG`: Deep technical details for troubleshooting. Strictly disabled in production environments.
 *   **Sanitization:** NEVER log sensitive data. This includes PII (Personally Identifiable Information), raw JWTs, passwords, or database credentials.
 
-### 4.2. Frontend & BFF Logging (Next.js/Bun)
+### 4.2. Frontend & BFF Logging (Vite/Bun)
 *   **No `console.log` in Production:** Standard `console.log` or `console.error` MUST NOT be used directly in the codebase. Use a dedicated logging utility wrapper (e.g., `pino` or a custom logger) that can be silenced, formatted, or redirected based on the `NODE_ENV`.
 *   **Client-Side Error Tracking:** Critical UI crashes caught by React `Error Boundary` or unhandled promise rejections MUST be captured and sent to an observability backend (e.g., Sentry) along with the current `trace_id` and user context to prevent silent client-side failures.
 *   **BFF Logging:** The Bun BFF service must follow the same structured JSON logging rules as the Java backend. All authentication failures, CSRF rejections, and Keycloak communication errors MUST be explicitly logged at the BFF layer.

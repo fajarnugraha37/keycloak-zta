@@ -12,7 +12,7 @@ This flow demonstrates the Backend-for-Frontend (BFF) pattern handling OIDC inte
 sequenceDiagram
     autonumber
     actor Employee
-    participant Browser as Next.js UI (Browser)
+    participant Browser as Vite React Router UI (Browser)
     participant BFF as Bun BFF Service (/auth)
     participant Keycloak as Keycloak (IdP)
 
@@ -64,7 +64,7 @@ This flow illustrates how Kong validates the CSRF token and JWT signature, and h
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Browser as Next.js UI
+    participant Browser as Vite React Router UI
     participant Kong as Kong API Gateway
     participant Expense as Expense Service
     participant DB as PostgreSQL
@@ -115,7 +115,7 @@ This flow details the Proxy Stream Upload (to prevent malware/memory spikes), th
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Browser as Next.js UI
+    participant Browser as Vite React Router UI
     participant Kong as Kong Gateway
     participant Expense as Expense Service
     participant MinIO as MinIO (S3)

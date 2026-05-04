@@ -1,6 +1,6 @@
 # UI Wireframes & Layout Structure
 
-This document outlines the structural layout and component composition for the Next.js frontend of the Corporate Expense Platform. It bridges the gap between the Sitemap and the API Contracts by defining what data and actions are required on each screen.
+This document outlines the structural layout and component composition for the Vite React Router frontend of the Corporate Expense Platform. It bridges the gap between the Sitemap and the API Contracts by defining what data and actions are required on each screen.
 
 The UI adheres strictly to **Mobile-First** design and **Atomic Design** principles.
 

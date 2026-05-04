@@ -12,7 +12,7 @@ Before modifying code, you MUST refer to the authoritative documentation stored 
 *   `FLOWS.md` - Mermaid sequence diagrams for critical paths (Auth/BFF, ACL, Proxy File Upload).
 *   `PRD.md` - Product Requirements Document detailing Domain-Driven Design (DDD) entities and state machines.
 *   `ERD.md` - Relational database schema visualizing isolated service schemas and the Outbox pattern.
-*   `SITEMAP.md` - Access Control Matrix mapping Next.js routes to Keycloak roles/attributes.
+*   `SITEMAP.md` - Access Control Matrix mapping React Router (CSR) routes to Keycloak roles/attributes.
 *   `WIREFRAME.md` - UI structural layout based on Atomic Design principles.
 *   `openapi.yaml` - The absolute source of truth for all API contracts.
 
@@ -20,7 +20,7 @@ Before modifying code, you MUST refer to the authoritative documentation stored 
 
 ### 2.1. Zero Trust & Security
 *   **No Implicit Trust:** Services communicate via mTLS. Keycloak handles Identity (SSOT), but Authorization (ABAC) is strictly enforced locally by each service (via isolated `acls` tables).
-*   **BFF & Anti-CSRF:** The Frontend (Next.js SSG) never touches JWTs. The Bun BFF handles OIDC and provides `HttpOnly` cookies. All state-mutating requests MUST include an `X-CSRF-Token` header.
+*   **BFF & Anti-CSRF:** The Frontend (Vite React Router CSR) never touches JWTs. The Bun BFF handles OIDC and provides `HttpOnly` cookies. All state-mutating requests MUST include an `X-CSRF-Token` header.
 *   **Secure File Storage:** Never allow direct client uploads to MinIO. Uploads MUST be proxy-streamed through the Java backend for malware/size validation. Downloads use short-lived Presigned URLs.
 
 ### 2.2. Event-Driven Reliability
@@ -30,7 +30,7 @@ Before modifying code, you MUST refer to the authoritative documentation stored 
 
 ### 2.3. Tech Stack Restrictions
 *   **Backend:** Java (Quarkus/JAX-RS) and PostgreSQL `NUMERIC(19,4)` for monetary values (paired with `java.math.BigDecimal`).
-*   **Frontend:** Bun (Runtime), Next.js (SSG), Tailwind, Zustand (Global state only), React Query (Server state).
+*   **Frontend:** Bun (Runtime), Vite React Router (CSR), Tailwind, Zustand (Global state only), React Query (Server state).
 *   **Gateway:** Kong API Gateway (Rate Limiting, JWT Validation).
 
 ## 3. Coding Conventions

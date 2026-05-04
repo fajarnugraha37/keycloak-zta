@@ -7,7 +7,7 @@ import { Spinner } from "../ui/Spinner";
 import { LogOut, Menu, X, UserCircle, ChevronDown } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "../../lib/utils";
-import { useSession, useLogout } from "../../features/auth/hooks/useAuth";
+import { useSession, useLogout, useBackgroundRefresh } from "../../features/auth/hooks/useAuth";
 
 interface NavItem {
   label: string;
@@ -24,6 +24,9 @@ export default function AppShell() {
   const { data: sessionUser, isLoading: isInitializing, isError } = useSession();
   const { mutate: performLogout, isPending: isLoggingOut } = useLogout();
   
+  // Proactively refresh tokens in the background every 4 minutes
+  useBackgroundRefresh();
+
   const user = sessionUser || persistedUser;
 
   // Handle invalid session state

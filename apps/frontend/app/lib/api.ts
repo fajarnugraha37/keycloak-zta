@@ -1,4 +1,5 @@
 import { logger } from './logger';
+import { useGlobalStore } from '../stores/useGlobalStore';
 
 export class ApiError extends Error {
   status: number;
@@ -89,8 +90,9 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       }
 
       if (response.status === 401) {
-        logger.warn('401 Unauthorized after refresh, redirecting to BFF logic', { endpoint });
+        logger.warn('401 Unauthorized after refresh, clearing session and redirecting to login', { endpoint });
         if (typeof window !== 'undefined') {
+          useGlobalStore.getState().setUser(null);
           window.location.href = '/auth/login';
         }
         throw new ApiError(401, 'Unauthorized', null);
@@ -104,6 +106,15 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
     }
 
     if (!response.ok) {
+      // If the background refresh itself fails with 401, kick the user out immediately.
+      if (response.status === 401 && endpoint === '/auth/refresh') {
+        logger.warn('Background refresh failed with 401, kicking user to login');
+        if (typeof window !== 'undefined') {
+          useGlobalStore.getState().setUser(null);
+          window.location.href = '/auth/login';
+        }
+      }
+
       const errorData = await response.json().catch(() => null);
       throw new ApiError(response.status, errorData?.title || `API Error ${response.status}`, errorData);
     }

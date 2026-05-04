@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { config } from "../config";
 import { logger } from "../lib/logger";
 import { decodeJwt } from "jose";
+import * as crypto from "node:crypto";
 import {
   KeycloakError,
 } from "../lib/keycloak";
@@ -128,12 +129,32 @@ export const refresh = async (c: Context) => {
   }
 
   try {
+    // ZTA Strictness & Multi-Tab Race Condition Protection:
+    // Hash the old refresh token to check if another tab just refreshed it milliseconds ago.
+    const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    const cacheKey = `kc-zta:refresh-grace:${tokenHash}`;
+    
+    const cachedTokens = await redis.get(cacheKey);
+    if (cachedTokens) {
+      const tokens = JSON.parse(cachedTokens);
+      setCookie(c, ACCESS_TOKEN_COOKIE, tokens.access_token, { httpOnly: true, maxAge: 300 });
+      if (tokens.refresh_token) {
+        setCookie(c, REFRESH_TOKEN_COOKIE, tokens.refresh_token, { httpOnly: true, maxAge: 86400 });
+      }
+      logger.info({ trace_id: traceId }, "auth/refresh: token refreshed successfully (from Valkey grace cache)");
+      return ok(c, { refreshed: true });
+    }
+
     const tokens = await kc.refreshToken(refreshToken);
+    
+    // Save to Valkey grace cache for 10 seconds to protect against simultaneous multi-tab refreshes
+    await redis.setex(cacheKey, 10, JSON.stringify(tokens));
+
     setCookie(c, ACCESS_TOKEN_COOKIE, tokens.access_token, { httpOnly: true, maxAge: 300 });
     if (tokens.refresh_token) {
       setCookie(c, REFRESH_TOKEN_COOKIE, tokens.refresh_token, { httpOnly: true, maxAge: 86400 });
     }
-    logger.info({ trace_id: traceId }, "auth/refresh: token refreshed successfully");
+    logger.info({ trace_id: traceId }, "auth/refresh: token refreshed successfully (from Keycloak)");
     return ok(c, { refreshed: true });
   } catch (err) {
     if (err instanceof KeycloakError) {
